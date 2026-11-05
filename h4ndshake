@@ -1,0 +1,261 @@
+#!/usr/bin/env python3
+from pathlib import Path
+
+from textual import log
+from textual.app import App, ComposeResult
+from textual.screen import Screen
+from textual.widgets import (
+    DirectoryTree,
+    Footer,
+    Header,
+    Input,
+    OptionList,
+    Static,
+)
+from textual.widgets.option_list import Option
+
+import aes
+import rsa
+
+
+class HomeScreen(Screen):
+    """Initial screen: user chooses Send or Receive role/mode"""
+
+    BINDINGS = [
+        ("s", "go_send", "send"),
+        ("r", "go_receive", "receive"),
+        ("q", "app.quit", "quit"),
+    ]
+
+    def compose(self) -> ComposeResult:
+        yield Header()
+        yield Static(
+            "Welcome to h4ndshake\n\n"
+            "Press [b]s[/b] to enter SEND mode (encrypt & transmit)\n"
+            "Press [b]r[/b] to enter RECEIVE mode (setup RSA, listen & decrypt)",
+            id="welcome_box",
+        )
+        yield Footer()
+
+        def action_go_send(self) -> None:
+            self.app.push_screen("send")
+
+        def action_go_receive(seld) -> None:
+            self.app.push_screen("receive")
+
+
+class SendScreen(Screen):
+    """Sender workflow with Send-specific keybindings."""
+
+    BINDINGS = [
+        ("e", "encrypt", "encrypt"),
+        ("s", "send", "send"),
+        ("c", "copy", "copy ciphertext"),
+        ("escape", "unfocus_or_back", "unfoces/back"),
+    ]
+
+    def __init__(self):
+        super().__init__()
+        self.selected_file: Path | None = None
+        self.last_key: bytes | None = None
+        self.last_iv: bytes | None = None
+        self.last_ciphertext: bytes | None = None
+        self.last_result: str | None = None
+        self.output: None
+
+        def compose(self) -> ComposeResult:
+            yield Header(show_clock=True)
+            yield OptionList(
+                Option("Text Input", id="mode_text", disabled=False),
+                None,
+                Option("File Picker", id="mode_file", disabled=False),
+                id="input_mode",
+            )
+            yield Input(placeholder="Enter message to encrypt...", id="text_input")
+            yield DirectoryTree("./", id="file_picker")
+            yield Static("Select input and press 'e' to encrypt.", id="output")
+            yield Footer()
+
+    def on_mount(self) -> None:
+        # text input selected first, hide file-picker
+        self.query_one("#file_picker").display = False
+        self.title = "hello friend"
+        self.sub_title = "[SEND MODE]"
+        log("hello from log!")
+        log("locals", locals())
+        log("children", children=self.children)
+        log("tree", self.tree)
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        is_text_mode = event.option.id == "mode_text"
+        text_input = self.query_one("#text_input", Input)
+        file_picker = self.query_one("#file_picker", DirectoryTree)
+
+        text_input.display = is_text_mode
+        file_picker.display = not is_text_mode
+        (text_input if is_text_mode else file_picker).focus()
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        self.query_one("#input_mode", OptionList).focus()
+        self.query_one("#output", Static).update(
+            f"Locked in ({len(event.value)} chars). Press 'e' to encrypt, the 's' to send"
+        )
+
+    def on_directory_tree_file_selected(
+        self, event: DirectoryTree.FileSelected
+    ) -> None:
+        self.selected_file = event.path
+        self.query_one("#output", Static).update(f"Selected file: {event.path}")
+
+    def get_input_bytes(self) -> bytes | None:
+        """Read bytes from either the text input box or the selected file."""
+        output = self.query_one("#output", Static)
+        if self.query_one("#text_input").display:
+            text = self.query_one("#text_input", Input).value
+            if not text:
+                output.update("Error: Please enter some text first.")
+                return None
+            return text.encode("utf-8")
+        else:
+            if not self.selected_file or not self.selected_file.is_file():
+                output.update("Error: Please select a file from the tree first.")
+                return None
+            return self.selected_file.read_bytes()
+
+    def action_unfocus_or_back(self) -> None:
+        if self.focused and self.focused.id == "text_input":
+            self.query_one("#input_mode", OptionList).focus()
+        else:
+            self.app.pop_screen()
+
+    def action_encrypt(self) -> None:
+        output = self.query_one("#output", Static)
+        data = self.get_input_bytes()
+        if data is not None:
+            self.last_key, self.last_iv, self.last_ciphertext = aes.encrypt_data(data)
+            self.last_result = self.last_ciphertext.hex()
+            output.update(
+                f"Encrypted with AES-CBC\n"
+                f"Input size:           {len(data)} bytes\n"
+                f"Key (hex):            {self.last_key.hex()}\n"
+                f"IV (hex):             {self.last_iv.hex()}\n"
+                f"Ciphertext size:      {len(self.last_ciphertext)} bytes\n"
+                f"Press 's' to scan LAN / connect via relay and send."
+            )
+
+    def action_copy(self) -> None:
+        if not self.last_result:
+            self.notify("Nothing to copy yet.", severity="warning")
+            return
+        self.app.copy_to_clipboard(self.last_result)
+        self.notify("Copied ciphertext to clipboard")
+
+    # TODO:
+    def action_send(self) -> None:
+        output = self.query_one("#output", Static)
+        if not self.last_ciphertext:
+            output.update("Error: Encrypt a message or file with 'e' first!")
+            return
+        self.query_one("#output", Static).update("Send: Not implemented yet.")
+
+
+class ReceiveScreen(Screen):
+    """Receiver workflow with RSA & DH setup, discovery listener and decryption keybinds."""
+
+    BINDINGS = [
+        ("k", "setup_rsa", "setup RSA-3072"),
+        ("l", "listen", "start discovery"),
+        ("d", "decrypt", "decrypt payload"),
+        ("c", "copy", "copy decrypted"),
+        ("escape", "app.pop_screen", "back"),
+    ]
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.private_key = None
+        self.public_key = None
+        self.rsa_fingerprint: str | None = None
+        self.received_key: bytes | None = None
+        self.received_iv: bytes | None = None
+        self.received_ciphertext: bytes | None = None
+        self.last_plaintext: str | None = None
+
+    def compose(self) -> ComposeResult:
+        yield Header(show_clock=True)
+        yield Static(
+            "1. Press 'k' to generate ephemeral RSA-3072 keypair.\n"
+            "2. Press 'l' to broadcast on LAN & listen on Relay.\n"
+            "3. Press 'd' once payload arrives to decrypt.",
+            id="rx_output",
+        )
+        yield Static()
+        yield Footer()
+
+    def on_mount(self) -> None:
+        # text input selected first, hide file-picker
+        self.query_one("#file_picker").display = False
+        self.title = "hello friend"
+        self.sub_title = "[RECEIVE MODE]"
+        log("hello from log!")
+        log("locals", locals())
+        log("children", children=self.children)
+        log("tree", self.tree)
+
+    def action_setup_rsa(self) -> None:
+        output = self.query_one("#rx_output", Static)
+        output.update("Generating 3072-bit RSA keypair...")
+        self.private_key, self.public_key, self.rsa_fingerprint = rsa.generate_keypair()
+        output.update(
+            f"RSA-3072 Keypair Ready (In-Memory Only)\n"
+            f"Public Key Fingerprint: {self.rsa_fingerprint}\n"
+            f"Max OAEP Payload:       318 bytes\n\n"
+            f"Press 'l' to become discoverable."
+        )
+
+    def action_decrypt(self) -> None:
+        output = self.query_one("#rx_output", Static)
+        if (
+            not self.received_ciphertext
+            or not self.received_key
+            or not self.received_iv
+        ):
+            output.update("Error: No encrypted payload received yet.")
+            return
+        plaintext = aes.decrypt_data(
+            self.received_ciphertext, self.received_key, self.received_iv
+        )
+        self.last_plaintext = plaintext.decode("utf-8", errors="replace")
+        output.update(f"Decrypted Payload:\n{self.last_plaintext}")
+
+    def action_copy(self) -> None:
+        if not self.last_plaintext:
+            self.notify("Nothing decrypted yet.", severity="warning")
+            return
+        self.app.copy_to_clipboard(self.last_plaintext)
+        self.notify("Copied plaintext to clipboard")
+
+    # TODO:
+    def action_listen(self) -> None:
+        output = self.query_one("#rx_output", Static)
+        if not self.private_key:
+            output.update("Error: Press 'k' to setup your RSA keys first!")
+            return
+        output.update("Listening for Sender on Local LAN (UDP 54545) and TCP Relay...")
+
+
+class h4ndshake(App):
+    """Main Textual App managing screens."""
+
+    SCREENS = {
+        "home": HomeScreen,
+        "send": SendScreen,
+        "receive": ReceiveScreen,
+    }
+
+    def on_mount(self) -> None:
+        self.push_screen("home")
+
+
+if __name__ == "__main__":
+    app = h4ndshake()
+    app.run()
