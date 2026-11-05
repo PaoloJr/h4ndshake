@@ -26,5 +26,9 @@ textual serve h4dnshake
 see [devtools](https://textual.textualize.io/guide/devtools/) for more
 
 ```bash
+# terminal A
+textual console
+
+# terminal B
 textual run --dev h4ndshake
 ```

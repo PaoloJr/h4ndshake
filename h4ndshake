@@ -9,10 +9,10 @@ from textual.widgets import (
     Footer,
     Header,
     Input,
-    OptionList,
+    RadioButton,
+    RadioSet,
     Static,
 )
-from textual.widgets.option_list import Option
 
 import aes
 import rsa
@@ -37,11 +37,11 @@ class HomeScreen(Screen):
         )
         yield Footer()
 
-        def action_go_send(self) -> None:
-            self.app.push_screen("send")
+    def action_go_send(self) -> None:
+        self.app.push_screen("send")
 
-        def action_go_receive(seld) -> None:
-            self.app.push_screen("receive")
+    def action_go_receive(self) -> None:
+        self.app.push_screen("receive")
 
 
 class SendScreen(Screen):
@@ -51,43 +51,36 @@ class SendScreen(Screen):
         ("e", "encrypt", "encrypt"),
         ("s", "send", "send"),
         ("c", "copy", "copy ciphertext"),
-        ("escape", "unfocus_or_back", "unfoces/back"),
+        ("escape", "unfocus_or_back", "unfocus/back"),
     ]
 
     def __init__(self):
         super().__init__()
         self.selected_file: Path | None = None
+        self.is_file_mode: bool = False
         self.last_key: bytes | None = None
         self.last_iv: bytes | None = None
         self.last_ciphertext: bytes | None = None
         self.last_result: str | None = None
-        self.output: None
 
-        def compose(self) -> ComposeResult:
-            yield Header(show_clock=True)
-            yield OptionList(
-                Option("Text Input", id="mode_text", disabled=False),
-                None,
-                Option("File Picker", id="mode_file", disabled=False),
-                id="input_mode",
-            )
-            yield Input(placeholder="Enter message to encrypt...", id="text_input")
-            yield DirectoryTree("./", id="file_picker")
-            yield Static("Select input and press 'e' to encrypt.", id="output")
-            yield Footer()
+    def compose(self) -> ComposeResult:
+        yield Header(show_clock=True)
+        yield RadioSet(
+            RadioButton("Text Input", id="mode_text", disabled=False),
+            RadioButton("File Picker", id="mode_file", disabled=False),
+            id="input_mode",
+        )
+        yield Input(placeholder="Enter message to encrypt...", id="text_input")
+        yield DirectoryTree("./", id="file_picker")
+        yield Static("Select input and press 'e' to encrypt.", id="output")
+        yield Footer()
 
     def on_mount(self) -> None:
-        # text input selected first, hide file-picker
         self.query_one("#file_picker").display = False
-        self.title = "hello friend"
         self.sub_title = "[SEND MODE]"
-        log("hello from log!")
-        log("locals", locals())
-        log("children", children=self.children)
-        log("tree", self.tree)
 
-    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
-        is_text_mode = event.option.id == "mode_text"
+    def on_option_list_option_selected(self, event: RadioSet.Changed) -> None:
+        is_text_mode = event.radio_set.id == "mode_text"
         text_input = self.query_one("#text_input", Input)
         file_picker = self.query_one("#file_picker", DirectoryTree)
 
@@ -96,7 +89,7 @@ class SendScreen(Screen):
         (text_input if is_text_mode else file_picker).focus()
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
-        self.query_one("#input_mode", OptionList).focus()
+        self.query_one("#input_mode", RadioSet).focus()
         self.query_one("#output", Static).update(
             f"Locked in ({len(event.value)} chars). Press 'e' to encrypt, the 's' to send"
         )
@@ -124,7 +117,7 @@ class SendScreen(Screen):
 
     def action_unfocus_or_back(self) -> None:
         if self.focused and self.focused.id == "text_input":
-            self.query_one("#input_mode", OptionList).focus()
+            self.query_one("#input_mode", RadioSet).focus()
         else:
             self.app.pop_screen()
 
@@ -132,15 +125,21 @@ class SendScreen(Screen):
         output = self.query_one("#output", Static)
         data = self.get_input_bytes()
         if data is not None:
+            self.is_file_mode = not self.query_one("#text_input").display
             self.last_key, self.last_iv, self.last_ciphertext = aes.encrypt_data(data)
             self.last_result = self.last_ciphertext.hex()
+            self.last_result = (
+                self.selected_file.name
+                if (self.is_file_mode and self.selected_file)
+                else self.last_ciphertext.hex()
+            )
             output.update(
                 f"Encrypted with AES-CBC\n"
                 f"Input size:           {len(data)} bytes\n"
                 f"Key (hex):            {self.last_key.hex()}\n"
                 f"IV (hex):             {self.last_iv.hex()}\n"
                 f"Ciphertext size:      {len(self.last_ciphertext)} bytes\n"
-                f"Press 's' to scan LAN / connect via relay and send."
+                f"Press 's' to scan LAN / connect via relay and send to Receiver."
             )
 
     def action_copy(self) -> None:
@@ -148,15 +147,35 @@ class SendScreen(Screen):
             self.notify("Nothing to copy yet.", severity="warning")
             return
         self.app.copy_to_clipboard(self.last_result)
-        self.notify("Copied ciphertext to clipboard")
+        label = f"{self.selected_file}" if self.is_file_mode else "ciphertext hex"
+        self.notify(f"Copied {label} to clipboard")
 
     # TODO:
     def action_send(self) -> None:
         output = self.query_one("#output", Static)
-        if not self.last_ciphertext:
+        if not self.last_ciphertext or not self.last_key or not self.last_iv:
             output.update("Error: Encrypt a message or file with 'e' first!")
             return
-        self.query_one("#output", Static).update("Send: Not implemented yet.")
+
+        filename = (
+            self.selected_file.name
+            if (self.is_file_mode and self.selected_file)
+            else None
+        )
+
+        # Send directly to ReceiveScreen (will be replaced by socket.write in network.py)
+        rx_screen = self.app.get_screen("receive", ReceiveScreen)
+        rx_screen.receive_transmission(
+            key=self.last_key,
+            iv=self.last_iv,
+            ciphertext=self.last_ciphertext,
+            filename=filename,
+        )
+        output.update(
+            f"Transmitted {'file (' + filename + ')' if filename else 'encrypted text'} "
+            f"({len(self.last_ciphertext)} bytes) to Receiver!"
+        )
+        self.notify("Payload sent to ReceiveScreen!")
 
 
 class ReceiveScreen(Screen):
@@ -167,11 +186,13 @@ class ReceiveScreen(Screen):
         ("l", "listen", "start discovery"),
         ("d", "decrypt", "decrypt payload"),
         ("c", "copy", "copy decrypted"),
+        ("t", "toggle_dirtree", "toggle_dirtree"),
         ("escape", "app.pop_screen", "back"),
     ]
 
     def __init__(self) -> None:
         super().__init__()
+        self.selected_file: Path | None = None
         self.private_key = None
         self.public_key = None
         self.rsa_fingerprint: str | None = None
@@ -188,18 +209,77 @@ class ReceiveScreen(Screen):
             "3. Press 'd' once payload arrives to decrypt.",
             id="rx_output",
         )
-        yield Static()
+        yield DirectoryTree("./", id="dirtree")
         yield Footer()
 
     def on_mount(self) -> None:
-        # text input selected first, hide file-picker
-        self.query_one("#file_picker").display = False
         self.title = "hello friend"
         self.sub_title = "[RECEIVE MODE]"
+        self.query_one("#dirtree").display = False
         log("hello from log!")
         log("locals", locals())
         log("children", children=self.children)
         log("tree", self.tree)
+
+    def receive_transmission(
+        self,
+        key: bytes,
+        iv: bytes,
+        ciphertext: bytes,
+        filename: str | None = None,
+    ) -> None:
+        """Triggered when a payload arrives from Sender (screen or socket)."""
+        self.received_key = key
+        self.received_iv = iv
+        self.last_plaintext = None
+        output = self.query_one("#rx_output", Static)
+
+        if filename:
+            self.is_file_mode = True
+            enc_path = Path(f"{filename}.enc")
+            enc_path.write_bytes(ciphertext)
+            self.received_filename = enc_path.name
+            self.received_ciphertext = None  # Receiver must select it from tree first
+            self.query_one("#dirtree", DirectoryTree).reload()
+            output.update(
+                f"[INCOMING FILE] Saved encrypted file '{enc_path.name}' ({len(ciphertext)} bytes).\n"
+                f"Open 'File Picker' above, select '{enc_path.name}', and press 'd' to decrypt."
+            )
+            self.notify(f"Encrypted file received: {enc_path.name}")
+        else:
+            self.is_file_mode = False
+            self.received_filename = None
+            self.received_ciphertext = ciphertext
+            rx_input = self.query_one("#rx_text_input", Input)
+            rx_input.value = ciphertext.hex()
+            output.update(
+                f"[INCOMING TEXT] Encrypted message received ({len(ciphertext)} bytes).\n"
+                f"Open 'Text Input (Hex)' above to inspect hex, then press 'd' to decrypt."
+            )
+            self.notify("Encrypted text received! Open Text Input and press 'd'.")
+
+    def action_toggle_dirtree(self) -> None:
+        tree = self.query_one("#dirtree", DirectoryTree)
+        tree.display = not tree.display
+        if tree.display:
+            tree.reload()
+            tree.focus()
+
+    def on_directory_tree_file_selected(
+        self, event: DirectoryTree.FileSelected
+    ) -> None:
+        self.selected_file = event.path
+        self.received_ciphertext = event.path.read_bytes()
+        self.query_one("#rx_output", Static).update(
+            f"Loaded file: {event.path} ({len(self.received_ciphertext)} bytes\n)"
+            f"Press 'd' to decrypt payload."
+        )
+
+    def action_unfocus_or_back(self) -> None:
+        if self.focused and self.focused.id == "rx_text_input":
+            self.query_one("#rx_input_mode", RadioSet).focus()
+        else:
+            self.app.pop_screen()
 
     def action_setup_rsa(self) -> None:
         output = self.query_one("#rx_output", Static)
@@ -219,20 +299,48 @@ class ReceiveScreen(Screen):
             or not self.received_key
             or not self.received_iv
         ):
-            output.update("Error: No encrypted payload received yet.")
+            output.update(
+                "Error: No payload selected/received yet (if file, select it from File Picker first)."
+            )
             return
+
         plaintext = aes.decrypt_data(
             self.received_ciphertext, self.received_key, self.received_iv
         )
-        self.last_plaintext = plaintext.decode("utf-8", errors="replace")
-        output.update(f"Decrypted Payload:\n{self.last_plaintext}")
+
+        if self.is_file_mode and self.received_filename:
+            clean_name = self.received_filename.removesuffix(".enc")
+            out_path = Path(f"decrypted_{clean_name}")
+            out_path.write_bytes(plaintext)
+            self.received_filename = out_path.name
+            self.query_one("#dirtree", DirectoryTree).reload()
+            output.update(
+                f"Decrypted File Saved: {out_path.name} ({len(plaintext)} bytes)\n"
+                f"Press 'c' to copy filename."
+            )
+        else:
+            self.last_plaintext = plaintext.decode("utf-8", errors="replace")
+            output.update(
+                f"Decrypted Text:\n{self.last_plaintext}\n\n"
+                f"Press 'c' to copy decrypted plaintext."
+            )
 
     def action_copy(self) -> None:
-        if not self.last_plaintext:
-            self.notify("Nothing decrypted yet.", severity="warning")
-            return
-        self.app.copy_to_clipboard(self.last_plaintext)
-        self.notify("Copied plaintext to clipboard")
+        if self.is_file_mode:
+            if not self.received_filename:
+                self.notify("No file selected yet.", severity="warning")
+                return
+            self.app.copy_to_clipboard(self.received_filename)
+            self.notify(f"Copied filename: {self.received_filename}")
+        else:
+            if self.last_plaintext:
+                self.app.copy_to_clipboard(self.last_plaintext)
+                self.notify("Copied decrypted plaintext to clipboard")
+            elif self.received_ciphertext:
+                self.app.copy_to_clipboard(self.received_ciphertext.hex())
+                self.notify("Copied received ciphertext hex to clipboard")
+            else:
+                self.notify("Nothing to copy yet.", severity="warning")
 
     # TODO:
     def action_listen(self) -> None:
@@ -251,6 +359,21 @@ class h4ndshake(App):
         "send": SendScreen,
         "receive": ReceiveScreen,
     }
+
+    CSS = """
+    HomeScreen {
+        align: center middle;
+    }
+
+    #welcome_box {
+        width: auto;
+        text-align: center;
+    }
+
+    #input_mode {
+        layout: horizontal;
+    }
+    """
 
     def on_mount(self) -> None:
         self.push_screen("home")
