@@ -15,8 +15,7 @@ from textual.widgets import (
     Static,
 )
 
-import aes
-import rsa
+from crypto import aes, rsa
 
 
 class HomeScreen(Screen):
@@ -30,6 +29,12 @@ class HomeScreen(Screen):
 
     def compose(self) -> ComposeResult:
         yield Header()
+
+        file_path = Path("ascii.txt")
+        file_contents = (
+            file_path.read_text(encoding="utf-8") if file_path.exists() else ""
+        )
+        yield Static(file_contents, id="ascii")
         yield Static(
             "Welcome to h4ndshake\n\n"
             "Press [b]s[/b] to enter SEND mode (encrypt & transmit)\n"
@@ -399,9 +404,14 @@ class h4ndshake(App):
         align: center middle;
     }
 
-    #welcome_box {
-        width: auto;
+    #ascii {
         text-align: center;
+        height: auto;
+    }
+
+    #welcome_box {
+        text-align: center;
+        height: auto;
     }
 
     #input_mode {
