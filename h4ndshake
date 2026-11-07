@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from pathlib import Path
 
+# TODO: docs with pdoc on the primary functions of each screen
 from textual import log
 from textual.app import App, ComposeResult
 from textual.screen import Screen
@@ -204,15 +205,16 @@ class ReceiveScreen(Screen):
         ("l", "listen", "start discovery"),
         ("d", "decrypt", "decrypt payload"),
         ("c", "copy", "copy result"),
-        ("t", "toggle_dirtree", "toggle dirtree"),
         ("escape", "unfocus_or_back", "unfocus/back"),
     ]
 
     def __init__(self) -> None:
         super().__init__()
         self.selected_file: Path | None = None
-        self.private_key = None
-        self.public_key = None
+        self.rsa_private_key = None
+        self.rsa_public_key = None
+        self.rsa_public_exponent = None
+        self.rsa_public_key_size = None
         self.rsa_fingerprint: str | None = None
         self.is_file_mode: bool = False
         self.received_filename: str | None = None
@@ -276,9 +278,7 @@ class ReceiveScreen(Screen):
                 f":: Incoming file: '{filename}' ({len(ciphertext)} bytes)"
             )
             self.write_rx_log("   Press 'd' to decrypt and save file to disk.")
-            self.notify(
-                f"Encrypted encrypted file '{filename}' received. Press 'd' to decrypt."
-            )
+            self.notify(f"Encrypted file '{filename}' received. Press 'd' to decrypt.")
         else:
             self.write_rx_log("")
             self.write_rx_log(f":: Incoming encrypted text ({len(ciphertext)} bytes)")
@@ -310,15 +310,23 @@ class ReceiveScreen(Screen):
     def action_setup_rsa(self) -> None:
         self.write_rx_log("")
         self.write_rx_log(":: Generating 3072-bit RSA keypair in memory...")
-        self.private_key, self.public_key, self.rsa_fingerprint = rsa.generate_keypair()
-        self.write_rx_log(":: RSA-3072 Keypair Ready (In-Memory Only)")
-        self.write_rx_log(f"   Public Key Fingerprint: {self.rsa_fingerprint}")
-        self.write_rx_log("    Max OAEP Payload:       318 bytes")
-        self.write_rx_log("    Press 'l' to become discoverable.")
+        (
+            self.rsa_private_key,
+            self.rsa_public_key,
+            self.rsa_fingerprint,
+            self.rsa_public_exponent,
+            self.rsa_public_key_size,
+        ) = rsa.generate_keypair()
+        self.write_rx_log(":: RSA-3072 Keypair Ready (In-Memory)")
+        self.write_rx_log(f"\tPublic Key Fingerprint: {self.rsa_fingerprint}")
+        self.write_rx_log(f"\tPublic Key Exponent (e): {self.rsa_public_exponent}")
+        self.write_rx_log(f"\tPublic Key size (bits): {self.rsa_public_key_size}")
+        self.write_rx_log("\tMax OAEP Payload:       318 bytes")
+        self.write_rx_log(":: Press 'l' to become discoverable.")
 
     # TODO:
     def action_listen(self) -> None:
-        if not self.private_key:
+        if not self.rsa_private_key:
             self.write_rx_log("[!] Error: Press 'k' to setup your RSA keys first!")
             return
         self.write_rx_log("")
@@ -384,8 +392,8 @@ class ReceiveScreen(Screen):
                 self.notify("Nothing to copy yet.", severity="warning")
 
     def action_unfocus_or_back(self) -> None:
-        if self.focused and self.focused.id == "#dirtree":
-            self.query_one("#rx_instructions", Static).focus()
+        if self.focused and self.focused.id == "dirtree":
+            self.set_focus(None)
         else:
             self.app.pop_screen()
 

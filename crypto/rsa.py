@@ -1,19 +1,43 @@
 #!/usr/bin/env python3
+"""RSA-3072 OAEP asymmetric encryption module for h4ndshake.
+
+Handles ephemeral 3072-bit RSA keypair generation, SHA-256 public key
+fingerprinting, PEM socket serialization, and RSA-OAEP (SHA-256) wrapping
+of symmetric session keys.
+"""
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 
-def generate_keypair() -> tuple[rsa.RSAPrivateKey, rsa.RSAPublicKey, str]:
-    """Generate an ephemeral 3072-bit RSA keypair and its 16-char hex fingerprint."""
-    private_key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+def generate_keypair() -> tuple[rsa.RSAPrivateKey, rsa.RSAPublicKey, str, int, int]:
+    """Generate an ephemeral 3072-bit RSA keypair and its 16-char hex fingerprint.
+
+    Returns: <br>
+        &nbsp;tuple: a 5-element tuple containing: <br>
+            &nbsp;&nbsp; private_key (rsa.RSAPrivateKey): Ephemeral 3072-bit RSA private key. <br>
+            &nbsp;&nbsp; public_key (rsa.RSAPublicKey): Deserialized RSA public key (e, n). <br>
+            &nbsp;&nbsp; fingerprint (str): 16-character hex SHA-256 public key fingerprint. <br>
+            &nbsp;&nbsp; pub_exp (int): Public key exponent (e = 65537). <br>
+            &nbsp;&nbsp; k_size (int): Key bit-length (3072 bits). <br>
+    """
+    pub_exp = 65537
+    k_size = 3072
+    private_key = rsa.generate_private_key(public_exponent=pub_exp, key_size=k_size)
     public_key = private_key.public_key()
     fingerprint = get_public_key_fingerprint(public_key)
-    return private_key, public_key, fingerprint
+    return private_key, public_key, fingerprint, pub_exp, k_size
 
 
 def get_public_key_fingerprint(public_key: rsa.RSAPublicKey) -> str:
-    """Return a short 16-char SHA-256 fingerprint of the public key."""
+    """Compute a short SHA-256 fingerprint of an RSA public key.
+
+    Args: <br>
+        &nbsp; public_key: Unserialized RSAPublicKey object.
+
+    Returns: <br>
+        &nbsp; str: First 16 hex characters (64 bits) of the DER-encoded SHA-256 digest.
+    """
     pub_bytes = public_key.public_bytes(
         encoding=serialization.Encoding.DER,
         format=serialization.PublicFormat.SubjectPublicKeyInfo,
@@ -23,9 +47,15 @@ def get_public_key_fingerprint(public_key: rsa.RSAPublicKey) -> str:
     return digest.finalize().hex()[:16]
 
 
-# TODO: RSA-OAEP with 3072 bit key and SHA-256 limited to payload of 318 bytes!
 def serialize_public_key(public_key: rsa.RSAPublicKey) -> bytes:
-    """Convert public key to PEM bytes for sending over a socket."""
+    """Serialize an RSA public key to PEM bytes for network (socket) transmission.
+
+    Args: <br>
+       &nbsp; public_key: Unserialized RSAPublicKey object.
+
+    Returns: <br>
+        &nbsp; bytes: PEM-encoded SubjectPublicKeyInfo bytes.
+    """
     return public_key.public_bytes(
         encoding=serialization.Encoding.PEM,
         format=serialization.PublicFormat.SubjectPublicKeyInfo,
@@ -33,15 +63,37 @@ def serialize_public_key(public_key: rsa.RSAPublicKey) -> bytes:
 
 
 def load_public_key(pem_bytes: bytes) -> rsa.RSAPublicKey:
-    """Load an RSA public key from PEM bytes received over a socket."""
+    """Deserialize an RSA public key from PEM bytes received over a socket.
+
+    Args: <br>
+        &nbsp; pem_bytes: PEM-encoded public key bytes.
+
+    Returns: <br>
+        &nbsp; rsa.RSAPublicKey: Deserialized RSA public key object.
+
+    Raises: <br>
+        &nbsp; TypeError: If the PEM bytes do not represent an RSA public key.
+    """
     key = serialization.load_pem_public_key(pem_bytes)
     if not isinstance(key, rsa.RSAPublicKey):
         raise TypeError("PEM bytes do not represent an RSA public key.")
     return key
 
 
+# TODO: RSA-OAEP with 3072 bit key and SHA-256 limited to payload of 318 bytes!
 def encrypt_data(public_key: rsa.RSAPublicKey, data: bytes) -> bytes:
-    """Encrypt up to 318 bytes using RSA-3072 OAEP (SHA-256). Returns 384 bytes."""
+    """Encrypt up to 318 bytes using RSA-3072 OAEP with SHA-256.
+
+    Args: <br>
+       &nbsp; public_key: Unserialized RSAPublicKey (public exponent e and modulus n). <br>
+       &nbsp; data: Plaintext bytes to encrypt (maximum 318 bytes, e.g. AES key + IV).
+
+    Returns: <br>
+        &nbsp; bytes: 384-byte RSA-OAEP ciphertext.
+
+    Raises: <br>
+        &nbsp; ValueError: If `data` exceeds the 318-byte RSA-3072 OAEP payload limit.
+    """
     if len(data) > 318:
         raise ValueError(f"RSA-3072 OAEP max payload is 318 bytes (got {len(data)}).")
     return public_key.encrypt(
@@ -55,7 +107,15 @@ def encrypt_data(public_key: rsa.RSAPublicKey, data: bytes) -> bytes:
 
 
 def decrypt_data(private_key: rsa.RSAPrivateKey, ciphertext: bytes) -> bytes:
-    """Read in 384 raw RSA ciphertext bytes and return the decrypted bytes."""
+    """Decrypt 384 raw RSA-3072 OAEP ciphertext bytes back into plaintext bytes.
+
+    Args: <br>
+        &nbsp; private_key: Unserialized RSAPrivateKey object. <br>
+        &nbsp; ciphertext: 384-byte RSA-OAEP encrypted payload.
+
+    Returns: <br>
+        &nbsp; bytes: Decrypted plaintext bytes.
+    """
     return private_key.decrypt(
         ciphertext,
         padding.OAEP(

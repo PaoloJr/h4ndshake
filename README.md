@@ -5,10 +5,11 @@ Mr. Robot's file-sharing application
 
 UI: [textual](https://textual.textualize.io/) \
 Cryptography: [pyca/cryptography](https://cryptography.io/en/latest/) \
-Connection: [socket](https://docs.python.org/3/library/socket.html) and [asyncio](https://docs.python.org/3/library/asyncio.html)
+Connection: [socket](https://docs.python.org/3/library/socket.html) and [asyncio](https://docs.python.org/3/library/asyncio.html) \
+Docs: [pdoc](https://pdoc.dev/docs/pdoc.html)
 
 ```bash
-pip install textual textual-dev textual-serve textual-web cryptography
+pip install textual textual-dev textual-serve textual-web cryptography pdoc
 ```
 
 ## run
