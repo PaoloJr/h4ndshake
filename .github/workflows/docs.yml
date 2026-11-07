@@ -20,7 +20,7 @@ jobs:
           python-version: "3.14"
 
       - run: pip install pdoc cryptography textual
-      - run: pdoc crypto/*.py h4ndshake.py -o docs/ --logo /h4ndshake/assets/mask.jpeg --favicon /h4ndshake/assets/mask.jpeg --footer-text "h4ndshake"
+      - run: pdoc crypto/*.py h4ndshake.py -o docs/ --logo /h4ndshake/mask.jpeg --favicon /h4ndshake/mask.jpeg --footer-text "h4ndshake"
       - run: cp assets/mask.jpeg docs/mask.jpeg
 
       - uses: actions/upload-pages-artifact@v4
