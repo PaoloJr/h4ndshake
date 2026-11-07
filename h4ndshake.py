@@ -31,7 +31,7 @@ class HomeScreen(Screen):
     def compose(self) -> ComposeResult:
         yield Header()
 
-        file_path = Path("ascii.txt")
+        file_path = Path("./assets/ascii.txt")
         file_contents = (
             file_path.read_text(encoding="utf-8") if file_path.exists() else ""
         )
