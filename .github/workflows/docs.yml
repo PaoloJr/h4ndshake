@@ -19,7 +19,7 @@ jobs:
         with:
           python-version: "3.14"
 
-      - run: pip install pdoc cryptography textual
+      - run: pip install -r requirements.txt pdoc
       - run: pdoc crypto/*.py h4ndshake.py -o docs/ --logo /h4ndshake/mask.png --favicon /h4ndshake/mask.png --footer-text "h4ndshake"
       - run: cp assets/mask.png docs/mask.png
 

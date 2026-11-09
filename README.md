@@ -8,12 +8,16 @@
 ## run
 
 ```bash
-./h4ndshake
+# install runtime dependencies
+pip install -r requirements.txt
+
+# run application
+./h4ndshake.py
 ```
 
 _run in browser_
 ```bash
-textual serve h4ndshake
+textual serve ./h4ndshake.py
 ```
 
 ## sequences
@@ -69,7 +73,12 @@ UI: [textual](https://textual.textualize.io/) \
 Docs: [pdoc](https://pdoc.dev/docs/pdoc.html)
 
 ```bash
-pip install textual textual-dev textual-serve textual-web cryptography pdoc
+# optional: create and activate a virtual environment (linux)
+python3 -m venv .venv
+source .venv/bin/activate
+
+# install runtime and development dependencies
+pip install -r requirements-dev.txt
 ```
 
 ### textual ui
