@@ -2,7 +2,7 @@
   <a href="https://paolojr.github.io/h4ndshake/"><img src="./assets/mask.png" width="204px" border="0" alt="h4ndshake"></a>
   <br>
   <strong style="text-align:center">h4ndshake</strong>
-  <p style="text-align:center">Mr. Robot's file-sharing application</p>
+  <p align="center">Mr. Robot's file-sharing application</p>
 </p>
 
 ## run
