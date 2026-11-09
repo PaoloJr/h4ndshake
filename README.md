@@ -1,16 +1,9 @@
-# h4ndshake
-Mr. Robot's file-sharing application
-
-## dependencies
-
-UI: [textual](https://textual.textualize.io/) \
-Cryptography: [pyca/cryptography](https://cryptography.io/en/latest/) \
-Connection: [socket](https://docs.python.org/3/library/socket.html) and [asyncio](https://docs.python.org/3/library/asyncio.html) \
-Docs: [pdoc](https://pdoc.dev/docs/pdoc.html)
-
-```bash
-pip install textual textual-dev textual-serve textual-web cryptography pdoc
-```
+<p align="center">
+  <a href="https://paolojr.github.io/h4ndshake/"><img src="./assets/mask.png" width="204px" border="0" alt="h4ndshake"></a>
+  <br>
+  <strong style="text-align:center">h4ndshake</strong>
+  <p style="text-align:center">Mr. Robot's file-sharing application</p>
+</p>
 
 ## run
 
@@ -20,12 +13,66 @@ pip install textual textual-dev textual-serve textual-web cryptography pdoc
 
 _run in browser_
 ```bash
-textual serve h4dnshake
+textual serve h4ndshake
 ```
 
-### development
+## sequences
+```mermaid
+sequenceDiagram
+    autonumber
+    actor S as Sender (SendScreen)
+    participant N as Network Pipe (LAN / TCP Relay)
+    actor R as Receiver (ReceiveScreen)
 
-#### textual ui
+    rect rgb(40, 44, 52)
+    Note over S,R: Phase 1: Out-of-Band Setup & Key Generation
+    S<<-->>R: 1. Share Pre-Shared Key (PSK) / Auth Code out-of-band (Signal / WhatsApp)
+    R->>R: 2. Press 'k': Generate ephemeral RSA-3072 & DHE keypairs in RAM
+    R->>N: 3. Press 'l': Broadcast on Local LAN (UDP) & listen on TCP Relay
+    end
+
+    rect rgb(35, 50, 60)
+    Note over S,R: Phase 2: Connection & Ephemeral Key Exchange (RSA + DHE)
+    S->>N: Connect to Receiver (Local LAN first, Relay fallback)
+    N->>R: Establish raw P2P byte stream
+    R->>S: 4. Send RSA Public Key (e, n) + DHE Public Key (g^b mod p)
+    S->>R: Send Sender DHE Public Key (g^a mod p)
+    Note over S,R: Both peers derive shared 32-byte DHE session key via HKDF-SHA256
+    end
+
+    rect rgb(45, 40, 60)
+    Note over S,R: Phase 3: In-Memory Text Canary (Channel Verification)
+    S->>S: 5a. Press 'e': Encrypt test text with AES-GCM (bound to PSK)
+    S->>S: Encrypt AES key with Receiver RSA-3072 Public Key (OAEP)
+    S->>R: Press 's': Transmit [DHE-wrapped RSA(AES Key) + IV/Nonce + AES-GCM Ciphertext]
+    R->>R: 6a. Press 'd': Unwrap with DHE key -> RSA Private Key -> AES-GCM + PSK
+    R<<-->>S: Confirm test text matches out-of-band (Zero disk footprint)
+    end
+
+    rect rgb(35, 55, 45)
+    Note over S,R: Phase 4: Authenticated File Transmission
+    S->>S: 5b. Select file & press 'e': Encrypt file with fresh AES-GCM key + PSK
+    S->>S: Encrypt AES key with RSA-3072 OAEP & wrap with DHE session key
+    S->>R: Press 's': Stream encrypted file payload over pipe
+    R->>R: 6b. Press 'd': Decrypt via DHE -> RSA-3072 -> AES-GCM (verify PSK & tag)
+    R->>R: Write verified decrypted_<filename> to disk
+    end
+```
+
+## development
+
+### dependencies
+
+Cryptography: [pyca/cryptography](https://cryptography.io/en/latest/); depends on [openssl](https://cryptography.io/en/latest/openssl/) \
+Connection: [socket](https://docs.python.org/3/library/socket.html) and [asyncio](https://docs.python.org/3/library/asyncio.html) \
+UI: [textual](https://textual.textualize.io/) \
+Docs: [pdoc](https://pdoc.dev/docs/pdoc.html)
+
+```bash
+pip install textual textual-dev textual-serve textual-web cryptography pdoc
+```
+
+### textual ui
 
 see [devtools](https://textual.textualize.io/guide/devtools/) for more
 
@@ -37,7 +84,7 @@ textual console
 textual run --dev h4ndshake
 ```
 
-#### pdoc
+### pdoc
 ```bash
 # start local server without logos
 pdoc ./crypto/*.py ./h4ndshake.py
@@ -48,5 +95,10 @@ pdoc ./crypto/*.py ./h4ndshake.py -o docs/
 python3 -m http.server -d docs/
 ```
 
-#### packaging
+### packaging
 [docs](https://packaging.python.org/en/latest/tutorials/packaging-projects/)
+
+## future work
+- AES as stream cipher to simulate OTP (Vernam) cipher
+- ElGamal signature scheme (fresh key for each block, slower) using [pycryptodome](https://www.pycryptodome.org/src/public_key/elgamal)
+- use PKI (certificates) for signatures/authentication
