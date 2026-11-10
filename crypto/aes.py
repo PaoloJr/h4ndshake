@@ -12,6 +12,8 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 # AES-CBC with HMAC: requires padding (vuln: padding oracle attack), longer 256-bit tag, more complex (two distinct keys)
 # AES-GCM: simpler setup (single primitive), shorter tag (128 bit), careful with reuse of key or IV!
 # see: https://cryptography.io/en/latest/hazmat/primitives/aead/#cryptography.hazmat.primitives.ciphers.aead.AESGCM
+# on RNG, see: https://cryptography.io/en/3.4.2/random-numbers.html
+# return each variable to display in UI
 def encrypt_data(plaintext: bytes) -> tuple[bytes, bytes, bytes]:
     key = os.urandom(32)
     iv = os.urandom(16)

@@ -29,6 +29,7 @@ def generate_keypair() -> tuple[rsa.RSAPrivateKey, rsa.RSAPublicKey, str, int, i
     return private_key, public_key, fingerprint, pub_exp, k_size
 
 
+# TODO: needs to return the algorithm used for hashing
 def get_public_key_fingerprint(public_key: rsa.RSAPublicKey) -> str:
     """Compute a short SHA-256 fingerprint of an RSA public key.
 
@@ -81,6 +82,7 @@ def load_public_key(pem_bytes: bytes) -> rsa.RSAPublicKey:
 
 
 # TODO: RSA-OAEP with 3072 bit key and SHA-256 limited to payload of 318 bytes!
+# needs to return each variable input to encrypt data; shown in textual ui
 def encrypt_data(public_key: rsa.RSAPublicKey, data: bytes) -> bytes:
     """Encrypt up to 318 bytes using RSA-3072 OAEP with SHA-256.
 
@@ -106,6 +108,7 @@ def encrypt_data(public_key: rsa.RSAPublicKey, data: bytes) -> bytes:
     )
 
 
+# TODO: needs to return each variable input to encrypt data; shown in textual ui
 def decrypt_data(private_key: rsa.RSAPrivateKey, ciphertext: bytes) -> bytes:
     """Decrypt 384 raw RSA-3072 OAEP ciphertext bytes back into plaintext bytes.
 

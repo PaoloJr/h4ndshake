@@ -6,6 +6,7 @@ from cryptography.hazmat.primitives.asymmetric import dh
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 
+# TODO:  return each variable to display in UI
 def generate_keypair(
     parameters: dh.DHParameters | None = None,
 ) -> tuple[dh.DHPrivateKey, dh.DHPublicKey]:
