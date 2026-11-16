@@ -20,7 +20,13 @@ _run in browser_
 textual serve ./h4ndshake.py
 ```
 
-## sequences
+## cryptographic design choices
+- **Symmetric Encryption (AES-GCM):** Combine confidentiality and integrity into a single AEAD primitive with 128-bit tag verification
+- **Asymmetric Key Wrapping (RSA-3072 OAEP):** Used to securely encrypt the ephemeral AES key. Restricted to payload size under 318 bytes.
+- **Key Exchange (EDH):** Ephemeral Diffie-Hellman provides forward-secrecy; keys exist purely in volatile memory and purged upon session teardown.
+- using [pyca/cryptography](https://cryptography.io/en/stable/random-numbers/) recommendation for random number generation
+
+### sequences
 ```mermaid
 sequenceDiagram
     autonumber
@@ -111,3 +117,4 @@ python3 -m http.server -d docs/
 - AES as stream cipher to simulate OTP (Vernam) cipher
 - ElGamal signature scheme (fresh key for each block, slower) using [pycryptodome](https://www.pycryptodome.org/src/public_key/elgamal)
 - use PKI (certificates) for signatures/authentication
+- use AES-CBC with HMAC: longer 256-bit tag, but more complex (two distinct keys) and vulnerable to padding-oracle attacks
