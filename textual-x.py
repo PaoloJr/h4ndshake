@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import asyncio
 from pathlib import Path
 
 from textual import log, work
@@ -249,7 +250,8 @@ class ReceiveScreen(Screen):
             self._pending_logs.append(message)
 
     @work(exclusive=True)
-    def action_setup_keys(self) -> None:
+    async def action_setup_keys(self) -> None:
+        self.query_one("#rx_log", Log).clear()
         self.write_rx_log("")
         self.write_rx_log(
             ":: Generating ephemeral RSA-3072 & DHE-2048 keypairs in memory..."
@@ -266,7 +268,7 @@ class ReceiveScreen(Screen):
             rsa_p_masked,
             rsa_q_masked,
             rsa_d_masked,
-        ) = rsa.generate_keypair()
+        ) = await asyncio.to_thread(rsa.generate_keypair)
 
         (
             self.dh_private_key,
@@ -276,7 +278,7 @@ class ReceiveScreen(Screen):
             dh_p,
             dh_g,
             dh_y,
-        ) = dh.generate_keypair()
+        ) = await asyncio.to_thread(dh.generate_keypair)
 
         self.write_rx_log(":: In-memory cryptographic primitives ready")
         self.write_rx_log(

@@ -1,5 +1,2 @@
 -r requirements.txt
 pdoc
-textual-dev
-textual-serve
-textual-web

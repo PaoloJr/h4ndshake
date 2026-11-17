@@ -15,11 +15,6 @@ pip install -r requirements.txt
 ./h4ndshake.py
 ```
 
-_run in browser_
-```bash
-textual serve ./h4ndshake.py
-```
-
 ## cryptographic design choices
 - **Symmetric Encryption (AES-GCM):** Combine confidentiality and integrity into a single AEAD primitive with 128-bit tag verification
 - **Asymmetric Key Wrapping (RSA-3072 OAEP):** Used to securely encrypt the ephemeral AES key. Restricted to payload size under 318 bytes.
@@ -75,7 +70,7 @@ sequenceDiagram
 
 Cryptography: [pyca/cryptography](https://cryptography.io/en/latest/); depends on [openssl](https://cryptography.io/en/latest/openssl/) \
 Connection: [socket](https://docs.python.org/3/library/socket.html) and [asyncio](https://docs.python.org/3/library/asyncio.html) \
-UI: [textual](https://textual.textualize.io/) \
+UI (interative cli): [rich](https://github.com/Textualize/rich) \
 Docs: [pdoc](https://pdoc.dev/docs/pdoc.html)
 
 ```bash
@@ -85,18 +80,6 @@ source .venv/bin/activate
 
 # install runtime and development dependencies
 pip install -r requirements-dev.txt
-```
-
-### textual ui
-
-see [devtools](https://textual.textualize.io/guide/devtools/) for more
-
-```bash
-# terminal A
-textual console
-
-# terminal B
-textual run --dev h4ndshake
 ```
 
 ### pdoc
@@ -114,6 +97,8 @@ python3 -m http.server -d docs/
 [docs](https://packaging.python.org/en/latest/tutorials/packaging-projects/)
 
 ## future work
+- complete work on [textual](https://github.com/Textualize/textual) ui in [./textual-test.py]
+- update [Diffie-Hellman](./crypto/dh.py) to Elliptic-Curve
 - use [drand](https://docs.drand.love/developer/) for random number generation
 - option to use hardware key ([yubikey](https://github.com/Yubico/yubikey-manager)) to store public/private keys
 - AES as stream cipher (CTR mode) to simulate OTP (Vernam) cipher
