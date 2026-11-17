@@ -2,76 +2,91 @@
 """Asyncio TCP networking module for h4ndshake.
 
 Handles asynchronous socket communication, local LAN server binding,
-relay fallback, and secure transmission of RSA/DH public keys and AES-GCM payloads.
+relay fallback, and secure transmission (packing/unpacking) of RSA/DH public keys and AES-GCM payloads.
 """
 
 import asyncio
 
-
-async def handle_incoming_connection(reader, writer, on_message_received):
-    """Server callback when a Sender connects to the Receiver listener."""
-    try:
-        # Read incoming data stream over TCP socket
-        data = await reader.read(65536)
-        if data and on_message_received:
-            on_message_received(data)
-
-        # Acknowledge receipt
-        writer.write(b"ACK: Payload received securely.")
-        await writer.drain()
-    except Exception as e:
-        print(f"[!] Network error during receive: {e}")
-    finally:
-        writer.close()
-        await writer.wait_closed()
+LISTEN_HOST = "0.0.0.0"
+TARGET_HOST = "127.0.0.1"
+DEFAULT_PORT = 54545
 
 
-async def run_receiver_listener(
-    host: str = "0.0.0.0", port: int = 54545, on_message_received=None
-) -> None:
-    """Start an asyncio TCP server to listen for incoming Sender transmissions.
-
-    Args:
-        host: Interface to bind to (default '0.0.0.0' for all interfaces). <br>
-        port: TCP port to listen on (default 54545). <br>
-        on_message_received: Callback function triggered when data arrives.
-    """
-    server = await asyncio.start_server(
-        client_connected_cb=lambda r, w: handle_incoming_connection(
-            r, w, on_message_received
-        ),
-        host=host,
-        port=port,
-    )
-    addr = server.sockets[0].getsockname()
-    print(f"[*] Receiver listening on {addr}...")
-
-    async with server:
-        await server.serve_forever()
+def pack_payload(key: bytes, nonce: bytes, ciphertext: bytes) -> bytes:
+    """Pack 32-byte AES key, 12-byte nonce, and ciphertext into a single frame."""
+    return key + nonce + ciphertext
 
 
-async def send_payload_to_peer(host: str, port: int, payload: bytes) -> bool:
-    """Connect to the Receiver (Local LAN first) and transmit encrypted payload.
+def unpack_payload(data: bytes) -> tuple[bytes, bytes, bytes]:
+    """Unpack raw socket bytes into (key, nonce, ciphertext)."""
+    if len(data) < 44:
+        raise ValueError(f"Malformed packet: expected >= 44 bytes, got {len(data)}.")
+    return data[:32], data[32:44], data[44:]
+
+
+async def receive_payload_from_peer(
+    host: str = LISTEN_HOST, port: int = DEFAULT_PORT
+) -> tuple[bytes, bytes, bytes]:
+    """Open a TCP socket, wait for one incoming Sender payload, and return it.
 
     Args: <br>
-        host: Target IP address or hostname. <br>
-        port: Target TCP port. <br>
-        payload: Serialized cryptographic payload to transmit.
+        &nbsp; host: Interface to bind to (default `0.0.0.0` = all network cards). <br>
+        &nbsp; port: TCP port to listen on (default `54545`).
 
     Returns: <br>
-        bool: True if transmission succeeded, False otherwise.
+        &nbsp; tuple: `(key, nonce, ciphertext)` unpacked from the Sender.
     """
+    loop = asyncio.get_running_loop()
+    received_future: asyncio.Future[bytes] = loop.create_future()
+
+    async def _handle_one_client(
+        reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        try:
+            data = await reader.read(65536)
+            writer.write(b"ACK")
+            await writer.drain()
+            if data and not received_future.done():
+                received_future.set_result(data)
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    server = await asyncio.start_server(_handle_one_client, host=host, port=port)
+    async with server:
+        raw_data = await received_future
+
+    return unpack_payload(raw_data)
+
+
+async def send_payload_to_peer(
+    key: bytes,
+    nonce: bytes,
+    ciphertext: bytes,
+    host: str = TARGET_HOST,
+    port: int = DEFAULT_PORT,
+) -> bool:
+    """Connect to the Receiver's TCP socket and send the packed payload.
+
+    Args: <br>
+        &nbsp; key: 32-byte AES-256 key. <br>
+        &nbsp; nonce: 12-byte AES-GCM nonce. <br>
+        &nbsp; ciphertext: Encrypted payload bytes with auth tag. <br>
+        &nbsp; host: Target IP/hostname (defaults to `127.0.0.1`). <br>
+        &nbsp; port: Target TCP port (defaults to `54545`).
+
+    Returns: <br>
+        &nbsp; bool: True if transmission succeeded, False otherwise.
+    """
+    payload = pack_payload(key, nonce, ciphertext)
     try:
         reader, writer = await asyncio.open_connection(host=host, port=port)
         writer.write(payload)
         await writer.drain()
-
-        response = await reader.read(1024)
-        print(f"[+] Server response: {response.decode('utf-8', errors='replace')}")
+        await reader.read(1024)
 
         writer.close()
         await writer.wait_closed()
         return True
-    except Exception as e:
-        print(f"[!] Connection failed to {host}:{port} -> {e}")
+    except Exception:
         return False

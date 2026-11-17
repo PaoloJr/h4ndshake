@@ -16,41 +16,83 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 
-def generate_keypair() -> tuple[rsa.RSAPrivateKey, rsa.RSAPublicKey, str, int, int]:
-    """Generate an ephemeral 3072-bit RSA keypair and its 16-char hex fingerprint.
+def _mask_int(val: int, label: str) -> str:
+    """Format a large integer as a masked hex string with its bit length for UI display."""
+    raw = val.to_bytes(length=(val.bit_length() + 7) // 8, byteorder="big")
+    return f"0x{raw[:2].hex()}...{raw[-2:].hex()} [{val.bit_length()}-bit {label}]"
+
+
+def generate_keypair() -> tuple[
+    rsa.RSAPrivateKey,
+    rsa.RSAPublicKey,
+    str,
+    str,
+    int,
+    int,
+    int,
+    str,
+    str,
+    str,
+]:
+    """Generate an ephemeral 3072-bit RSA keypair, fingerprint, and mathematical components.
 
     Returns: <br>
-        &nbsp;tuple: a 5-element tuple containing: <br>
+        &nbsp;tuple: a 10-element tuple containing: <br>
             &nbsp;&nbsp; private_key (rsa.RSAPrivateKey): Ephemeral 3072-bit RSA private key. <br>
-            &nbsp;&nbsp; public_key (rsa.RSAPublicKey): Deserialized RSA public key (e, n). <br>
+            &nbsp;&nbsp; public_key (rsa.RSAPublicKey): Ephemeral RSA public key (e, n). <br>
             &nbsp;&nbsp; fingerprint (str): 16-character hex SHA-256 public key fingerprint. <br>
-            &nbsp;&nbsp; pub_exp (int): Public key exponent (e = 65537). <br>
-            &nbsp;&nbsp; k_size (int): Key bit-length (3072 bits).
+            &nbsp;&nbsp; fp_hash_name (str): Hash algorithm used for fingerprint <br>
+            &nbsp;&nbsp; e_int (int): Public key exponent e (65537). <br>
+            &nbsp;&nbsp; n_int (int): Public modulus n (p * q). <br>
+            &nbsp;&nbsp; k_size (int): Key bit-length (3072 bits). <br>
+            &nbsp;&nbsp; p_masked (str): Masked prime factor p (~1536 bits). <br>
+            &nbsp;&nbsp; q_masked (str): Masked prime factor q (~1536 bits). <br>
+            &nbsp;&nbsp; d_masked (str): Masked private exponent d (~3072 bits).
     """
-    pub_exp = 65537
-    k_size = 3072
-    private_key = rsa.generate_private_key(public_exponent=pub_exp, key_size=k_size)
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
     public_key = private_key.public_key()
-    fingerprint = get_public_key_fingerprint(public_key)
-    return private_key, public_key, fingerprint, pub_exp, k_size
+    fingerprint, fp_hash_name = get_public_key_fingerprint(public_key)
+
+    priv_nums = private_key.private_numbers()
+    pub_nums = priv_nums.public_numbers
+
+    p_masked = _mask_int(priv_nums.p, "prime p")
+    q_masked = _mask_int(priv_nums.q, "prime q")
+    d_masked = _mask_int(priv_nums.d, "private exponent d")
+
+    return (
+        private_key,
+        public_key,
+        fingerprint,
+        fp_hash_name,
+        pub_nums.e,
+        pub_nums.n,
+        private_key.key_size,
+        p_masked,
+        q_masked,
+        d_masked,
+    )
 
 
-def get_public_key_fingerprint(public_key: rsa.RSAPublicKey) -> str:
+def get_public_key_fingerprint(public_key: rsa.RSAPublicKey) -> tuple[str, str]:
     """Compute a short SHA-256 fingerprint of an RSA public key.
 
     Args: <br>
         &nbsp; public_key: Unserialized RSAPublicKey object.
 
     Returns: <br>
-        &nbsp; str: First 16 hex characters (64 bits) of the DER-encoded SHA-256 digest.
+        &nbsp; tuple: A 2-element tuple containing: <br>
+            &nbsp;&nbsp; fingerprint (str): First 16 hex characters (64 bits) of the DER-encoded digest. <br>
+            &nbsp;&nbsp; hash_name (str): Name of the hash algorithm used (e.g., 'SHA256').
     """
     pub_bytes = public_key.public_bytes(
         encoding=serialization.Encoding.DER,
         format=serialization.PublicFormat.SubjectPublicKeyInfo,
     )
-    digest = hashes.Hash(hashes.SHA256())
+    hash_algo = hashes.SHA256()
+    digest = hashes.Hash(hash_algo)
     digest.update(pub_bytes)
-    return digest.finalize().hex()[:16]
+    return digest.finalize().hex()[:16], hash_algo.name.upper()
 
 
 def serialize_public_key(public_key: rsa.RSAPublicKey) -> bytes:

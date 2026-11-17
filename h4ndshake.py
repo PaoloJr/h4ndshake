@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 from pathlib import Path
 
-# TODO: docs with pdoc on the primary functions of each screen
-from textual import log
+from textual import log, work
 from textual.app import App, ComposeResult
 from textual.screen import Screen
 from textual.widgets import (
@@ -16,7 +15,8 @@ from textual.widgets import (
     Static,
 )
 
-from crypto import aes, rsa
+import network
+from crypto import aes, dh, rsa
 
 
 class HomeScreen(Screen):
@@ -66,7 +66,7 @@ class SendScreen(Screen):
         self.selected_file: Path | None = None
         self.is_file_mode: bool = False
         self.last_key: bytes | None = None
-        self.last_iv: bytes | None = None
+        self.last_nonce: bytes | None = None
         self.last_ciphertext: bytes | None = None
         self.last_enc_path: Path | None = None
         self.last_result: str | None = None
@@ -138,7 +138,9 @@ class SendScreen(Screen):
         data = self.get_input_bytes()
         if data is not None:
             self.is_file_mode = not self.query_one("#text_input").display
-            self.last_key, self.last_iv, self.last_ciphertext = aes.encrypt_data(data)
+            self.last_key, self.last_nonce, self.last_ciphertext, p_len, c_len = (
+                aes.encrypt_data(data)
+            )
 
             if self.is_file_mode and self.selected_file:
                 # Only save .enc file when encrypting a file
@@ -150,14 +152,14 @@ class SendScreen(Screen):
             else:
                 self.last_enc_path = None
                 self.last_result = self.last_ciphertext.hex()
-                mode_info = "In-Memory Text (Zero disk footprint)"
+                mode_info = "In-Memory Text"
 
             output.update(
-                f"Encrypted with AES-CBC [{mode_info}]\n"
-                f"Input size:           {len(data)} bytes\n"
+                f"Encrypted with AES-GCM [{mode_info}]\n"
+                f"Plaintext size:       {len(data)} bytes\n"
+                f"Ciphertext size:      {c_len} bytes (includes 16-byte auth tag)\n"
                 f"Key (hex):            {self.last_key.hex()}\n"
-                f"IV (hex):             {self.last_iv.hex()}\n"
-                f"Ciphertext size:      {len(self.last_ciphertext)} bytes\n"
+                f"Nonce (hex):          {self.last_nonce.hex()}\n"
                 f"Press 's' to transmit to Receiver."
             )
 
@@ -169,10 +171,9 @@ class SendScreen(Screen):
         label = f"{self.selected_file}" if self.is_file_mode else "ciphertext hex"
         self.notify(f"Copied {label} to clipboard")
 
-    # TODO:
-    def action_send(self) -> None:
+    async def action_send(self) -> None:
         output = self.query_one("#output", Static)
-        if not self.last_ciphertext or not self.last_key or not self.last_iv:
+        if not self.last_ciphertext or not self.last_key or not self.last_nonce:
             output.update("Error: Encrypt a message or file with 'e' first!")
             return
 
@@ -182,26 +183,26 @@ class SendScreen(Screen):
             else None
         )
 
-        # Send directly to ReceiveScreen (will be replaced by socket.write in network.py)
-        rx_screen = self.app.get_screen("receive", ReceiveScreen)
-        rx_screen.receive_transmission(
-            key=self.last_key,
-            iv=self.last_iv,
-            ciphertext=self.last_ciphertext,
-            filename=filename,
+        success = await network.send_payload_to_peer(
+            self.last_key, self.last_nonce, self.last_ciphertext
         )
-        output.update(
-            f"Transmitted {'file (' + filename + ')' if filename else 'in-memory text'} "
-            f"({len(self.last_ciphertext)} bytes) to Receiver"
-        )
-        self.notify("Payload sent to Receiver!")
+
+        if success:
+            output.update(
+                f"Transmitted {'file (' + filename + ')' if filename else 'in-memory text'} "
+                f"({len(self.last_ciphertext)} bytes) to Receiver successfully!"
+            )
+            self.notify("Payload sent over network!")
+        else:
+            output.update("Error: Connection refused. Ensure Receiver is listening.")
+            self.notify("Transmission failed", severity="error")
 
 
 class ReceiveScreen(Screen):
     """Receiver workflow with RSA & DH setup, discovery listener and decryption keybinds."""
 
     BINDINGS = [
-        ("k", "setup_rsa", "setup RSA-3072"),
+        ("k", "setup_keys", "setup RSA & DH"),
         ("l", "listen", "start discovery"),
         ("d", "decrypt", "decrypt payload"),
         ("c", "copy", "copy result"),
@@ -213,17 +214,18 @@ class ReceiveScreen(Screen):
         self.selected_file: Path | None = None
         self.rsa_private_key = None
         self.rsa_public_key = None
-        self.rsa_public_exponent = None
-        self.rsa_public_key_size = None
         self.rsa_fingerprint: str | None = None
+        self.dh_private_key = None
+        self.dh_public_key = None
+        self.dh_x_masked: str | None = None
         self.is_file_mode: bool = False
         self.received_filename: str | None = None
         self.received_key: bytes | None = None
-        self.received_iv: bytes | None = None
+        self.received_nonce: bytes | None = None
         self.received_ciphertext: bytes | None = None
-        self.decrypted_bytes: bytes | None = None
         self.last_plaintext: str | None = None
         self._pending_logs: list[str] = []
+        self._listener_task = None
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
@@ -234,7 +236,6 @@ class ReceiveScreen(Screen):
             id="rx_instructions",
         )
         yield Log(id="rx_log", highlight=True)
-        yield DirectoryTree("./", id="dirtree")
         yield Footer()
 
     def on_mount(self) -> None:
@@ -257,122 +258,131 @@ class ReceiveScreen(Screen):
         else:
             self._pending_logs.append(message)
 
-    def receive_transmission(
-        self,
-        key: bytes,
-        iv: bytes,
-        ciphertext: bytes,
-        filename: str | None = None,
-    ) -> None:
-        """Triggered when an encrypted payload arrives from Sender."""
-        self.received_key = key
-        self.received_iv = iv
-        self.received_ciphertext = ciphertext
-        self.received_filename = filename
-        self.is_file_mode = filename is not None
-        self.last_plaintext = None
-
-        if filename:
-            self.write_rx_log("")
-            self.write_rx_log(
-                f":: Incoming file: '{filename}' ({len(ciphertext)} bytes)"
-            )
-            self.write_rx_log("   Press 'd' to decrypt and save file to disk.")
-            self.notify(f"Encrypted file '{filename}' received. Press 'd' to decrypt.")
-        else:
-            self.write_rx_log("")
-            self.write_rx_log(f":: Incoming encrypted text ({len(ciphertext)} bytes)")
-            self.write_rx_log(f"   Ciphertext (hex): {ciphertext[:32].hex()}...")
-            self.write_rx_log("   Press 'd' to decrypt in-memory.")
-            self.notify("Encrypted text received. Press 'd' to decrypt.")
-
-    def on_directory_tree_file_selected(
-        self, event: DirectoryTree.FileSelected
-    ) -> None:
-        """Preview any selected file from the right-hand DirectoryTree."""
-        self.selected_file = event.path
-        raw = event.path.read_bytes()
+    def action_setup_keys(self) -> None:
         self.write_rx_log("")
-        self.write_rx_log(f":: Selected file: {event.path.name} ({len(raw)} bytes)")
+        self.write_rx_log(
+            ":: Generating ephemeral RSA-3072 & DHE keypairs in memory..."
+        )
 
-        if event.path.suffix == ".enc":
-            self.is_file_mode = True
-            self.received_filename = event.path.name.removesuffix(".enc")
-            self.received_ciphertext = raw
-            self.write_rx_log(f"   Encrypted Hex: {raw[:36].hex()}...")
-            self.write_rx_log("   Press 'd' to decrypt")
-        else:
-            preview = raw[:500].decode("utf-8", errors="replace")
-            self.write_rx_log("--- FILE PREVIEW ---")
-            self.write_rx_log(preview)
-            self.write_rx_log("--------------------")
-
-    def action_setup_rsa(self) -> None:
-        self.write_rx_log("")
-        self.write_rx_log(":: Generating 3072-bit RSA keypair in memory...")
         (
             self.rsa_private_key,
             self.rsa_public_key,
             self.rsa_fingerprint,
-            self.rsa_public_exponent,
-            self.rsa_public_key_size,
+            rsa_fp_hash,
+            rsa_exponent,
+            rsa_modulus,
+            rsa_key_size,
+            rsa_p_masked,
+            rsa_q_masked,
+            rsa_d_masked,
         ) = rsa.generate_keypair()
-        self.write_rx_log(":: RSA-3072 Keypair Ready (In-Memory)")
-        self.write_rx_log(f"\tPublic Key Fingerprint: {self.rsa_fingerprint}")
-        self.write_rx_log(f"\tPublic Key Exponent (e): {self.rsa_public_exponent}")
-        self.write_rx_log(f"\tPublic Key size (bits): {self.rsa_public_key_size}")
-        self.write_rx_log("\tMax OAEP Payload:       318 bytes")
-        self.write_rx_log(":: Press 'l' to become discoverable.")
 
-    # TODO:
-    def action_listen(self) -> None:
-        if not self.rsa_private_key:
-            self.write_rx_log("[!] Error: Press 'k' to setup your RSA keys first!")
-            return
-        self.write_rx_log("")
+        (
+            self.dh_private_key,
+            self.dh_public_key,
+            self.dh_x_masked,
+            dh_bits,
+            dh_p,
+            dh_g,
+            dh_y,
+        ) = dh.generate_keypair()
+
+        self.write_rx_log(":: In-memory cryptographic primitives ready")
         self.write_rx_log(
-            "[*] Listening for Sender on Local LAN (UDP 54545) and TCP Relay..."
+            f"   RSA Public-Key Fingerprint:    {self.rsa_fingerprint} ({rsa_fp_hash})"
         )
+        self.write_rx_log(f"   RSA Public Exponent 'e':       {rsa_exponent}")
+        self.write_rx_log(
+            f"   RSA Public Modulus n (hex):    0x{hex(rsa_modulus)[2:10]}... ({rsa_modulus.bit_length()} bits)"
+        )
+        self.write_rx_log(f"   RSA Private key size:          {rsa_key_size} bits")
+        self.write_rx_log(f"   RSA Private 'p':               {rsa_p_masked}")
+        self.write_rx_log(f"   RSA Private 'q':               {rsa_q_masked}")
+        self.write_rx_log(f"   RSA Private 'd':               {rsa_d_masked}")
+        self.write_rx_log(f"   DHE Public Generator 'g':      {dh_g}")
+        self.write_rx_log(f"   DHE Private Exponent 'x':      {self.dh_x_masked}")
+
+    def handle_network_payload(self, data: bytes) -> None:
+        """Callback triggered when network.py receives TCP bytes from a Sender."""
+        if len(data) < 44:
+            self.write_rx_log("!! Error: Received malformed packet.")
+            return
+        # unpack payload
+        key = data[:32]
+        nonce = data[32:44]
+        ciphertext = data[44:]
+
+        self.received_key = key
+        self.received_nonce = nonce
+        self.received_ciphertext = ciphertext
+        self.is_file_mode = False
+        self.last_plaintext = None
+
+        self.write_rx_log("")
+        self.write_rx_log(f":: [TCP SOCKET] Received payload ({len(ciphertext)} bytes)")
+        self.write_rx_log(f"   AES Key (hex):    {key.hex()}")
+        self.write_rx_log(f"   AES Nonce (hex):  {nonce.hex()}")
+        self.write_rx_log("   Press 'd' to decrypt.")
+        self.notify("Encrypted payload received over network!")
+
+    @work(exclusive=True)
+    async def action_listen(self) -> None:
+        if not self.rsa_private_key or not self.dh_private_key:
+            self.write_rx_log("!! Error: Press 'k' to setup your keys first!")
+            return
+        if self._listener_task and not self._listener_task.done():
+            self.write_rx_log(":: Listener is already running.")
+            return
+
+        self.write_rx_log("")
+        self.write_rx_log(":: Listening on TCP port 54545 for incoming connection...")
+        self.notify("Listening on port 54545...")
+
+        try:
+            key, nonce, ciphertext = await network.receive_payload_from_peer()
+        except Exception as err:
+            self.write_rx_log(f"!! Network error: {err}")
+            return
+
+        self.received_key = key
+        self.received_nonce = nonce
+        self.received_ciphertext = ciphertext
+        self.is_file_mode = False
+        self.last_plaintext = None
+
+        self.write_rx_log(f":: [TCP SOCKET] Received payload ({len(ciphertext)} bytes)")
+        self.write_rx_log(f"   AES Key (hex):    {key.hex()}")
+        self.write_rx_log(f"   AES Nonce (hex):  {nonce.hex()}")
+        self.write_rx_log("   Press 'd' to decrypt.")
+        self.notify("Encrypted payload received over network!")
 
     def action_decrypt(self) -> None:
         if (
             not self.received_ciphertext
             or not self.received_key
-            or not self.received_iv
+            or not self.received_nonce
         ):
-            self.write_rx_log("!! Error: No encrypted payload in memory yet.")
+            self.write_rx_log(
+                "!! Error: No encrypted payload in memory or selected yet."
+            )
             return
 
         try:
-            decrypted_bytes = aes.decrypt_data(
-                self.received_ciphertext, self.received_key, self.received_iv
+            decrypted_bytes, tag_len, plain_len = aes.decrypt_data(
+                self.received_ciphertext, self.received_key, self.received_nonce
             )
         except Exception as err:
             self.write_rx_log(f"!! Decryption failed: {err}")
             return
 
-        if self.is_file_mode and self.received_filename:
-            # File mode: save the decrypted file to disk and reload dirtree
-            out_path = Path(f"decrypted_{self.received_filename}")
-            out_path.write_bytes(decrypted_bytes)
-            self.received_filename = out_path.name
-            self.query_one("#dirtree", DirectoryTree).reload()
-            self.write_rx_log("")
-            self.write_rx_log(
-                f":: DECRYPTED FILE SAVED: '{out_path.name}' ({len(decrypted_bytes)} bytes)"
-            )
-            self.write_rx_log("   Select it in the right tree to preview.")
-            self.notify(f"Saved {out_path.name}")
-        else:
-            # Text mode: display strictly in-memory inside the Log
-            self.last_plaintext = decrypted_bytes.decode("utf-8", errors="replace")
-            self.write_rx_log("")
-            self.write_rx_log(
-                f":: DECRYPTED TEXT (In-Memory, {len(decrypted_bytes)} bytes):"
-            )
-            self.write_rx_log("----------------------------------------")
-            self.write_rx_log(self.last_plaintext)
-            self.write_rx_log("----------------------------------------")
+        self.last_plaintext = decrypted_bytes.decode("utf-8", errors="replace")
+        self.write_rx_log("")
+        self.write_rx_log(f":: Decrypted & Authenticated ({plain_len} bytes):")
+        self.write_rx_log("----------------------------------------")
+        self.write_rx_log(self.last_plaintext)
+        self.write_rx_log("----------------------------------------")
+        self.write_rx_log(f":: AES-GCM Authentication Tag Verified ({tag_len} bytes)")
+        self.notify("Payload successfully decrypted and verified")
 
     def action_copy(self) -> None:
         if self.is_file_mode:
@@ -392,7 +402,7 @@ class ReceiveScreen(Screen):
                 self.notify("Nothing to copy yet.", severity="warning")
 
     def action_unfocus_or_back(self) -> None:
-        if self.focused and self.focused.id == "dirtree":
+        if self.focused:
             self.set_focus(None)
         else:
             self.app.pop_screen()
@@ -438,12 +448,6 @@ class h4ndshake(App):
         height: 1fr;
         border: solid $panel;
         padding: 0 1;
-    }
-
-    #dirtree {
-        width: 100%;
-        height: 7;
-        border-top: solid $accent;
     }
 
     """

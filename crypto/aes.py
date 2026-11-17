@@ -2,10 +2,10 @@
 """AES-GCM authenticated encryption module for h4ndshake.
 
 Provides AEAD (Authenticated Encryption with Associated Data) encryption and decryption using a 256-bit key and a 96-bit nonce, guaranteeing both confidentiality and integrity. <br>
-[NIST nonce-size recommendation](https://csrc.nist.gov/pubs/sp/800/38/d/final) for AES-GCM
 
 main concepts/classes used from pyca/cryptography: <br>
-[AESGCM](https://cryptography.io/en/latest/hazmat/primitives/aead/#cryptography.hazmat.primitives.ciphers.aead.AESGCM)
+[AESGCM](https://cryptography.io/en/latest/hazmat/primitives/aead/#cryptography.hazmat.primitives.ciphers.aead.AESGCM) <br>
+[NIST nonce-size recommendation](https://csrc.nist.gov/pubs/sp/800/38/d/final) for AES-GCM
 """
 
 import os
