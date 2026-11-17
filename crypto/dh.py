@@ -1,24 +1,77 @@
 #!/usr/bin/env python3
+"""Ephemeral Diffie-Hellman (EDH) key exchange module for h4ndshake.
 
-# TODO: docs with pdoc
+Provides 2048-bit EDH parameter and keypair generation, PEM serialization, secure key-exchange and HKDF-SHA256 key derivation for both principals to execute.
+
+main concepts/classes used from pyca/cryptography:
+[PEM encoding](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/serialization/#pem) and [PublicFormat](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/serialization/#cryptography.hazmat.primitives.serialization.PublicFormat)
+[DHPublicKey class](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/dh/#cryptography.hazmat.primitives.asymmetric.dh.DHPublicKey)
+[DHPrivateKey class](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/dh/#cryptography.hazmat.primitives.asymmetric.dh.DHPrivateKey)
+"""
+
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import dh
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 
-# TODO:  return each variable to display in UI
+def generate_parameters(key_size: int = 2048) -> dh.DHParameters:
+    """Generate global DH parameters (prime p and generator g)
+
+    Args: <br>
+        &nbsp; key_size: Bit length of prime modulus 'p' (default = 2048)
+
+    Returns: <br>
+        &nbsp; dh.DHParameters: Reusable DH parameter object containing 'p' and 'g'
+    """
+    return dh.generate_parameters(generator=2, key_size=key_size)
+
+
 def generate_keypair(
     parameters: dh.DHParameters | None = None,
-) -> tuple[dh.DHPrivateKey, dh.DHPublicKey]:
-    """Generate a fresh DHE keypair (creates 2048-bit parameters if none provided)."""
+) -> tuple[dh.DHPrivateKey, dh.DHPublicKey, str, int, int, int, int]:
+    """Generate a fresh ephemeral EDH keypair and extract components for UI (masked private components).
+
+    Args: <br>
+        &nbsp; parameters: Optional pre-generated 'dh.DHParameters'. If 'None', generates fresh 2048 parameters.
+
+    Returns: <br>
+        &nbsp; tuple: 7-element tuple containing:
+        &nbsp;&nbsp; private_key: Ephemeral 'DHPrivateKey' object ($x$)
+        &nbsp;&nbsp; public_key: Ephemeral 'DHPublicKey' object ($y = g^x \bmod p$)
+        &nbsp;&nbsp; x_masked: Masked string representation of the private exponent ($x$) for UI display
+        &nbsp;&nbsp; x_bits: Bit length of the private exponent
+        &nbsp;&nbsp; p_int: Prime modulus $p$ as an integer
+        &nbsp;&nbsp; g_int: Generator $g$ as an integer
+        &nbsp;&nbsp; y_int: Ephemeral public value $y$ as an integer
+    """
     if parameters is None:
-        parameters = dh.generate_parameters(generator=2, key_size=2048)
+        parameters = generate_parameters(2048)
+
     private_key = parameters.generate_private_key()
-    return private_key, private_key.public_key()
+    public_key = private_key.public_key()
+
+    public_numbers = public_key.public_numbers()
+    p_int = public_numbers.parameter_numbers.p
+    g_int = public_numbers.parameter_numbers.g
+    y_int = public_numbers.y
+
+    private_numbers = private_key.private_numbers()
+    x_int = private_numbers.x
+    x_bytes = x_int.to_bytes(length=(x_int.bit_length() + 7) // 8, byteorder="big")
+    x_bits = x_int.bit_length()
+    x_masked = f"0x{x_bytes[:2].hex()}...{x_bytes[-2:].hex()} [{x_bits}-bit private exponent x]"
+    return private_key, public_key, x_masked, x_bits, p_int, g_int, y_int
 
 
 def serialize_public_key(public_key: dh.DHPublicKey) -> bytes:
-    """Serialize DH public key (and its p, g parameters) to PEM bytes for sockets."""
+    """Serialize the ephemeral DH public key (including 'p' and 'g') to PEM bytes for socket transmission
+
+    Args: <br>
+        &nbsp; public_key: Unserialized ephemeral 'DHPublicKey' object
+
+    Returns: <br>
+        &nbsp; bytes: PEM-encoded 'SubjectPublicKeyInfo' format
+    """
     return public_key.public_bytes(
         encoding=serialization.Encoding.PEM,
         format=serialization.PublicFormat.SubjectPublicKeyInfo,
@@ -26,21 +79,41 @@ def serialize_public_key(public_key: dh.DHPublicKey) -> bytes:
 
 
 def load_public_key(pem_bytes: bytes) -> dh.DHPublicKey:
-    """Load peer's DH public key from PEM bytes received over a socket."""
+    """Deserialize a peer's ephemeral DH public key from PEM bytes received over a socket
+
+    Args: <br>
+        &nbsp; pem_bytes: PEM-encoded public key bytes received from network
+
+    Returns: <br>
+        &nbsp; dh.DHPublicKey: Deserialized peer ephemeral public key object
+
+    Raises: <br>
+        &nbsp; TypeError: If the PEM bytes do not represent a DH public key object
+        &nbsp; ValueError: if the PEM data's structure could not be decoded successfully
+        &nbsp; cryptography.exceptions.UnsupportedAlgorithm: if the serialized key type is not supported by the OpenSSL version 'cryptography' is using.
+    """
     key = serialization.load_pem_public_key(pem_bytes)
     if not isinstance(key, dh.DHPublicKey):
-        raise TypeError("PEM bytes do not represent a DH public key.")
+        raise TypeError("PEM bytes do not represent a DH public key object")
     return key
 
 
 def derive_shared_key(
     private_key: dh.DHPrivateKey, peer_public_key: dh.DHPublicKey
 ) -> bytes:
-    """Perform DHE exchange and derive a 32-byte key via HKDF-SHA256."""
-    shared_key = private_key.exchange(peer_public_key)
+    """Perform EDH exchange and derive a 256-bit shared session key via HKDF-SHA256
+
+    Args: <br>
+        &nbsp; private_key: Ephemeral 'DHPrivateKey' object
+        &nbsp; peer_public_key: Peer's ephemeral 'DHPublicKey' object loaded from socket
+
+    Returns: <br>
+        &nbsp; bytes: 256-bit (32-byte) shared session key
+    """
+    shared_secret = private_key.exchange(peer_public_key)
     return HKDF(
         algorithm=hashes.SHA256(),
         length=32,
         salt=None,
-        info=b"handshake data",
-    ).derive(shared_key)
+        info=b"h4ndshake-dhe-exchange",
+    ).derive(shared_secret)

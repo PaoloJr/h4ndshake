@@ -114,7 +114,9 @@ python3 -m http.server -d docs/
 [docs](https://packaging.python.org/en/latest/tutorials/packaging-projects/)
 
 ## future work
-- AES as stream cipher to simulate OTP (Vernam) cipher
-- ElGamal signature scheme (fresh key for each block, slower) using [pycryptodome](https://www.pycryptodome.org/src/public_key/elgamal)
+- use [drand](https://docs.drand.love/developer/) for random number generation
+- option to use hardware key ([yubikey](https://github.com/Yubico/yubikey-manager)) to store public/private keys
+- AES as stream cipher (CTR mode) to simulate OTP (Vernam) cipher
+- El Gamal signature scheme (fresh key for each block, slower) using [pycryptodome](https://www.pycryptodome.org/src/public_key/elgamal)
 - use PKI (certificates) for signatures/authentication
 - use AES-CBC with HMAC: longer 256-bit tag, but more complex (two distinct keys) and vulnerable to padding-oracle attacks
