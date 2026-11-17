@@ -97,10 +97,11 @@ python3 -m http.server -d docs/
 [docs](https://packaging.python.org/en/latest/tutorials/packaging-projects/)
 
 ## future work
-- update [Diffie-Hellman](./crypto/dh.py) to Elliptic-Curve
-- use [drand](https://docs.drand.love/developer/) for random number generation
-- option to use hardware key ([yubikey](https://github.com/Yubico/yubikey-manager)) to store public/private keys
+- update [Diffie-Hellman](./crypto/dh.py) to Elliptic-Curve (ECDH)
+- use [drand](https://docs.drand.love/developer/) for random number generation (reduce local compute usage but introduce some latency)
+- implement [Shamir Secret Sharing](https://dl.acm.org/doi/10.1145/359168.359176)
 - AES as stream cipher (CTR mode) to simulate OTP (Vernam) cipher
-- El Gamal signature scheme (fresh key for each block, slower) using [pycryptodome](https://www.pycryptodome.org/src/public_key/elgamal)
+- El Gamal signature scheme (fresh key for each block, slower but more secure) using [pycryptodome](https://www.pycryptodome.org/src/public_key/elgamal)
+- option to use hardware key ([yubikey](https://github.com/Yubico/yubikey-manager)) to store public/private keys
 - use PKI (certificates) for signatures/authentication
 - use AES-CBC with HMAC: longer 256-bit tag, but more complex (two distinct keys) and vulnerable to padding-oracle attacks
