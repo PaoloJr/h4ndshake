@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""AES-GCM authenticated encryption module for h4ndshake
+"""AES-GCM authenticated encryption module for h4ndshake.
 
 Provides AEAD (Authenticated Encryption with Associated Data) encryption and decryption using a 256-bit key and a 96-bit nonce, guaranteeing both confidentiality and integrity. <br>
 [NIST nonce-size recommendation](https://csrc.nist.gov/pubs/sp/800/38/d/final) for AES-GCM
+
+main concepts/classes used from pyca/cryptography: <br>
+[AESGCM](https://cryptography.io/en/latest/hazmat/primitives/aead/#cryptography.hazmat.primitives.ciphers.aead.AESGCM)
 """
 
 import os
@@ -11,41 +14,48 @@ import sys
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 
-def encrypt_data(plaintext: bytes) -> tuple[bytes, bytes, bytes]:
+def encrypt_data(plaintext: bytes) -> tuple[bytes, bytes, bytes, int, int]:
     """Encrypt plaintext using AES-GCM with 256-bit key and 96-bit nonce
 
     Args: <br>
         &nbsp; plaintext: raw bytes to encrypt
 
     Returns: <br>
-        &nbsp; tuple: a 3-element tuple containing:
-        &nbsp;&nbsp; key (bytes): 256-bit symmetric key.
-        &nbsp;&nbsp; nonce (bytes): 96-bit cryptographic nonce
-        &nbsp;&nbsp; ciphtertext (bytes): Cyphertext bytes with 16-byte authentication tag appended
+        &nbsp; tuple: a 5-element tuple containing: <br>
+        &nbsp;&nbsp; key (bytes): 256-bit symmetric key. <br>
+        &nbsp;&nbsp; nonce (bytes): 96-bit cryptographic nonce <br>
+        &nbsp;&nbsp; ciphtertext (bytes): Cyphertext bytes with 16-byte authentication tag appended <br>
+        &nbsp;&nbsp; plain_len (int): Input plaintext byte length <br>
+        &nbsp;&nbsp; cipher_len (int): Output ciphertext byte length (including 16-byte authentication tag)
     """
     key = AESGCM.generate_key(bit_length=256)  # 32 bytes
     nonce = os.urandom(12)  # NIST recommended 96-bit nonce for AES-GCM
     aesgcm = AESGCM(key)
     ciphertext = aesgcm.encrypt(nonce, plaintext, associated_data=None)
-    return key, nonce, ciphertext
+    return key, nonce, ciphertext, len(plaintext), len(ciphertext)
 
 
-def decrypt_data(ciphertext: bytes, key: bytes, nonce: bytes) -> bytes:
+def decrypt_data(ciphertext: bytes, key: bytes, nonce: bytes) -> tuple[bytes, int, int]:
     """Decrypt and verify AES-GCM ciphertext
 
     Args: <br>
-        &nbsp; ciphertext: Encrypted bytes with appended authentication tag
-        &nbsp; key: 256-bit symmetric key
+        &nbsp; ciphertext: Encrypted bytes with appended authentication tag <br>
+        &nbsp; key: 256-bit symmetric key <br>
         &nbsp; nonce: 96-bit nonce used during encryption
 
     Returns: <br>
-        &nbsp; bytes: plaintext bytes
+        &nbsp; tuple: 3-element tuple containing: <br>
+        &nbsp;&nbsp; plaintext (bytes): Decrypted plaintext bytes <br>
+        &nbsp;&nbsp; tag_bytes (int): Authentication tag byte length <br>
+        &nbsp;&nbsp; plain_len (int): Output plaintext byte length
 
     Raises: <br>
         &nbsp; cyptography.exceptions.InvalidTag: If the authentication tag doesn’t validate this exception will be raised. This will occur when the ciphertext has been changed, but will also occur when the key, nonce, or associated data are wrong.
     """
     aesgcm = AESGCM(key)
-    return aesgcm.decrypt(nonce, ciphertext, associated_data=None)
+    plaintext = aesgcm.decrypt(nonce, ciphertext, associated_data=None)
+    tag_bytes = len(ciphertext) - len(plaintext)
+    return plaintext, tag_bytes, len(plaintext)
 
 
 if __name__ == "__main__":
@@ -55,15 +65,17 @@ if __name__ == "__main__":
         )
 
     plaintext = sys.argv[1].encode("utf-8")
-    key, nonce, ciphertext = encrypt_data(plaintext)
+    key, nonce, ciphertext, p_len, c_len = encrypt_data(plaintext)
 
     print(f"Key (hex):        {key.hex()}")
     print(f"Nonce (hex):      {nonce.hex()}")
     print(f"Ciphertext (hex): {ciphertext.hex()}")
-    print(f"Ciphertext length (bytes): {len(ciphertext)}")
+    print(f"Plaintext length: {p_len} bytes")
+    print(f"Ciphertext length: {c_len} bytes (includes appended 16-byte GCM tag)")
 
     try:
-        decrypted = decrypt_data(ciphertext, key, nonce)
+        decrypted, tag_len, dec_len = decrypt_data(ciphertext, key, nonce)
         print(f"Decrypted text:   {decrypted.decode('utf-8')}")
+        print(f"Auth Tag Verified: {tag_len} bytes")
     except Exception as e:
         print(f"Decryption failed: {e}")

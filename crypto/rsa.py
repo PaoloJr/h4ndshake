@@ -4,6 +4,12 @@
 Handles ephemeral 3072-bit RSA keypair generation, SHA-256 public key
 fingerprinting, PEM socket serialization, and RSA-OAEP (SHA-256) wrapping
 of symmetric session keys.
+
+main concepts/classes used from pyca/cryptography: <br>
+[RSAPublicKey class](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/rsa/#cryptography.hazmat.primitives.asymmetric.rsa.RSAPublicKey) <br>
+[RSAPrivateKey class](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/rsa/#cryptography.hazmat.primitives.asymmetric.rsa.RSAPrivateKey) <br>
+[RSA-OAEP padding class](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/rsa/#cryptography.hazmat.primitives.asymmetric.padding.OAEP) <br>
+[PEM encoding](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/serialization/#pem) and [PublicFormat](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/serialization/#cryptography.hazmat.primitives.serialization.PublicFormat)
 """
 
 from cryptography.hazmat.primitives import hashes, serialization
@@ -19,7 +25,7 @@ def generate_keypair() -> tuple[rsa.RSAPrivateKey, rsa.RSAPublicKey, str, int, i
             &nbsp;&nbsp; public_key (rsa.RSAPublicKey): Deserialized RSA public key (e, n). <br>
             &nbsp;&nbsp; fingerprint (str): 16-character hex SHA-256 public key fingerprint. <br>
             &nbsp;&nbsp; pub_exp (int): Public key exponent (e = 65537). <br>
-            &nbsp;&nbsp; k_size (int): Key bit-length (3072 bits). <br>
+            &nbsp;&nbsp; k_size (int): Key bit-length (3072 bits).
     """
     pub_exp = 65537
     k_size = 3072
@@ -29,7 +35,6 @@ def generate_keypair() -> tuple[rsa.RSAPrivateKey, rsa.RSAPublicKey, str, int, i
     return private_key, public_key, fingerprint, pub_exp, k_size
 
 
-# TODO: needs to return the algorithm used for hashing
 def get_public_key_fingerprint(public_key: rsa.RSAPublicKey) -> str:
     """Compute a short SHA-256 fingerprint of an RSA public key.
 
@@ -81,35 +86,39 @@ def load_public_key(pem_bytes: bytes) -> rsa.RSAPublicKey:
     return key
 
 
-# TODO: RSA-OAEP with 3072 bit key and SHA-256 limited to payload of 318 bytes!
-# needs to return each variable input to encrypt data; shown in textual ui
-def encrypt_data(public_key: rsa.RSAPublicKey, data: bytes) -> bytes:
+def encrypt_data(
+    public_key: rsa.RSAPublicKey, data: bytes
+) -> tuple[bytes, int, int, str, str]:
     """Encrypt up to 318 bytes using RSA-3072 OAEP with SHA-256.
 
     Args: <br>
        &nbsp; public_key: Unserialized RSAPublicKey (public exponent e and modulus n). <br>
-       &nbsp; data: Plaintext bytes to encrypt (maximum 318 bytes, e.g. AES key + IV).
+       &nbsp; data: Plaintext bytes to encrypt (maximum 318 bytes, e.g. AES key + nonce).
 
     Returns: <br>
-        &nbsp; bytes: 384-byte RSA-OAEP ciphertext.
+        &nbsp; tuple: 5-element tuple containing ciphertext, intput size, output size padding scheme and hash algorithm
 
     Raises: <br>
         &nbsp; ValueError: If `data` exceeds the 318-byte RSA-3072 OAEP payload limit.
     """
     if len(data) > 318:
         raise ValueError(f"RSA-3072 OAEP max payload is 318 bytes (got {len(data)}).")
-    return public_key.encrypt(
-        data,
-        padding.OAEP(
-            mgf=padding.MGF1(algorithm=hashes.SHA256()),
-            algorithm=hashes.SHA256(),
-            label=None,
-        ),
+
+    pad = padding.OAEP(
+        mgf=padding.MGF1(algorithm=hashes.SHA256()),
+        algorithm=hashes.SHA256(),
+        label=None,
     )
 
+    ciphertext = public_key.encrypt(plaintext=data, padding=pad)
+    hash_name = pad._algorithm.name
+    scheme_name = f"RSA-OAEP (MGF1-{hash_name})"
+    return ciphertext, len(data), len(ciphertext), scheme_name, hash_name
 
-# TODO: needs to return each variable input to encrypt data; shown in textual ui
-def decrypt_data(private_key: rsa.RSAPrivateKey, ciphertext: bytes) -> bytes:
+
+def decrypt_data(
+    private_key: rsa.RSAPrivateKey, ciphertext: bytes
+) -> tuple[bytes, int, int]:
     """Decrypt 384 raw RSA-3072 OAEP ciphertext bytes back into plaintext bytes.
 
     Args: <br>
@@ -117,9 +126,9 @@ def decrypt_data(private_key: rsa.RSAPrivateKey, ciphertext: bytes) -> bytes:
         &nbsp; ciphertext: 384-byte RSA-OAEP encrypted payload.
 
     Returns: <br>
-        &nbsp; bytes: Decrypted plaintext bytes.
+        &nbsp; tuple: 3-element tuple containing plaintext bytes, input ciphertext size, and output plaintext size
     """
-    return private_key.decrypt(
+    plaintext = private_key.decrypt(
         ciphertext,
         padding.OAEP(
             mgf=padding.MGF1(algorithm=hashes.SHA256()),
@@ -127,3 +136,4 @@ def decrypt_data(private_key: rsa.RSAPrivateKey, ciphertext: bytes) -> bytes:
             label=None,
         ),
     )
+    return plaintext, len(ciphertext), len(plaintext)

@@ -3,10 +3,10 @@
 
 Provides 2048-bit EDH parameter and keypair generation, PEM serialization, secure key-exchange and HKDF-SHA256 key derivation for both principals to execute.
 
-main concepts/classes used from pyca/cryptography:
+main concepts/classes used from pyca/cryptography: <br>
+[DHPublicKey class](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/dh/#cryptography.hazmat.primitives.asymmetric.dh.DHPublicKey) <br>
+[DHPrivateKey class](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/dh/#cryptography.hazmat.primitives.asymmetric.dh.DHPrivateKey) <br>
 [PEM encoding](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/serialization/#pem) and [PublicFormat](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/serialization/#cryptography.hazmat.primitives.serialization.PublicFormat)
-[DHPublicKey class](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/dh/#cryptography.hazmat.primitives.asymmetric.dh.DHPublicKey)
-[DHPrivateKey class](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/dh/#cryptography.hazmat.primitives.asymmetric.dh.DHPrivateKey)
 """
 
 from cryptography.hazmat.primitives import hashes, serialization
@@ -35,14 +35,14 @@ def generate_keypair(
         &nbsp; parameters: Optional pre-generated 'dh.DHParameters'. If 'None', generates fresh 2048 parameters.
 
     Returns: <br>
-        &nbsp; tuple: 7-element tuple containing:
-        &nbsp;&nbsp; private_key: Ephemeral 'DHPrivateKey' object ($x$)
-        &nbsp;&nbsp; public_key: Ephemeral 'DHPublicKey' object ($y = g^x \bmod p$)
-        &nbsp;&nbsp; x_masked: Masked string representation of the private exponent ($x$) for UI display
-        &nbsp;&nbsp; x_bits: Bit length of the private exponent
-        &nbsp;&nbsp; p_int: Prime modulus $p$ as an integer
-        &nbsp;&nbsp; g_int: Generator $g$ as an integer
-        &nbsp;&nbsp; y_int: Ephemeral public value $y$ as an integer
+        &nbsp; tuple: 7-element tuple containing: <br>
+        &nbsp;&nbsp; private_key: Ephemeral 'DHPrivateKey' object ($x$) <br>
+        &nbsp;&nbsp; public_key: Ephemeral 'DHPublicKey' object ($y = g^x \bmod p$) <br>
+        &nbsp;&nbsp; x_masked: Masked string representation of the private exponent ($x$) for UI display <br>
+        &nbsp;&nbsp; x_bits: Bit length of the private exponent <br>
+        &nbsp;&nbsp; p_int: Prime modulus $p$ as an integer <br>
+        &nbsp;&nbsp; g_int: Generator $g$ as an integer <br>
+        &nbsp;&nbsp; y_int: Ephemeral public value $y$ as an integer <br>
     """
     if parameters is None:
         parameters = generate_parameters(2048)
@@ -88,9 +88,9 @@ def load_public_key(pem_bytes: bytes) -> dh.DHPublicKey:
         &nbsp; dh.DHPublicKey: Deserialized peer ephemeral public key object
 
     Raises: <br>
-        &nbsp; TypeError: If the PEM bytes do not represent a DH public key object
-        &nbsp; ValueError: if the PEM data's structure could not be decoded successfully
-        &nbsp; cryptography.exceptions.UnsupportedAlgorithm: if the serialized key type is not supported by the OpenSSL version 'cryptography' is using.
+        &nbsp; TypeError: If the PEM bytes do not represent a DH public key object <br>
+        &nbsp; ValueError: if the PEM data's structure could not be decoded successfully <br>
+        &nbsp; cryptography.exceptions.UnsupportedAlgorithm: if the serialized key type is not supported by the OpenSSL version 'cryptography' is using. <br>
     """
     key = serialization.load_pem_public_key(pem_bytes)
     if not isinstance(key, dh.DHPublicKey):
@@ -104,7 +104,7 @@ def derive_shared_key(
     """Perform EDH exchange and derive a 256-bit shared session key via HKDF-SHA256
 
     Args: <br>
-        &nbsp; private_key: Ephemeral 'DHPrivateKey' object
+        &nbsp; private_key: Ephemeral 'DHPrivateKey' object <br>
         &nbsp; peer_public_key: Peer's ephemeral 'DHPublicKey' object loaded from socket
 
     Returns: <br>
