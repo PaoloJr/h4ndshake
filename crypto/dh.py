@@ -62,9 +62,9 @@ def generate_keypair(
 
     private_numbers = private_key.private_numbers()
     x_int = private_numbers.x
-    x_bytes = x_int.to_bytes(length=(x_int.bit_length() + 7) // 8, byteorder="big")
     x_bits = x_int.bit_length()
-    x_masked = f"0x{x_bytes[:2].hex()}...{x_bytes[-2:].hex()} [{x_bits}-bit private exponent x]"
+    x_bytes = x_int.to_bytes(length=(x_int.bit_length() + 7) // 8, byteorder="big")
+    x_masked = f"0x{x_bytes[:2].hex()}...{x_bytes[-2:].hex()} ({x_bits})"
     return private_key, public_key, x_masked, x_bits, p_int, g_int, y_int
 
 

@@ -16,10 +16,10 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 
-def _mask_int(val: int, label: str) -> str:
+def _mask_int(val: int) -> str:
     """Format a large integer as a masked hex string with its bit length for UI display."""
     raw = val.to_bytes(length=(val.bit_length() + 7) // 8, byteorder="big")
-    return f"0x{raw[:2].hex()}...{raw[-2:].hex()} [{val.bit_length()}-bit {label}]"
+    return f"0x{raw[:2].hex()}...{raw[-2:].hex()} ({val.bit_length()} bits)"
 
 
 def generate_keypair() -> tuple[
@@ -56,9 +56,9 @@ def generate_keypair() -> tuple[
     priv_nums = private_key.private_numbers()
     pub_nums = priv_nums.public_numbers
 
-    p_masked = _mask_int(priv_nums.p, "prime p")
-    q_masked = _mask_int(priv_nums.q, "prime q")
-    d_masked = _mask_int(priv_nums.d, "private exponent d")
+    p_masked = _mask_int(priv_nums.p)
+    q_masked = _mask_int(priv_nums.q)
+    d_masked = _mask_int(priv_nums.d)
 
     return (
         private_key,

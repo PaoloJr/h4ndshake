@@ -7,8 +7,8 @@ relay fallback, and secure transmission (packing/unpacking) of RSA/DH public key
 
 import asyncio
 
-LISTEN_HOST = "0.0.0.0"
-TARGET_HOST = "127.0.0.1"
+DEFAULT_LISTEN_HOST = "0.0.0.0"
+DEFAULT_TARGET_HOST = "127.0.0.1"
 DEFAULT_PORT = 54545
 
 
@@ -25,7 +25,7 @@ def unpack_payload(data: bytes) -> tuple[bytes, bytes, bytes]:
 
 
 async def receive_payload_from_peer(
-    host: str = LISTEN_HOST, port: int = DEFAULT_PORT
+    host: str = DEFAULT_LISTEN_HOST, port: int = DEFAULT_PORT
 ) -> tuple[bytes, bytes, bytes]:
     """Open a TCP socket, wait for one incoming Sender payload, and return it.
 
@@ -43,7 +43,7 @@ async def receive_payload_from_peer(
         reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
         try:
-            data = await reader.read(65536)
+            data = await reader.read()  # read until EOF
             writer.write(b"ACK")
             await writer.drain()
             if data and not received_future.done():
@@ -63,7 +63,7 @@ async def send_payload_to_peer(
     key: bytes,
     nonce: bytes,
     ciphertext: bytes,
-    host: str = TARGET_HOST,
+    host: str = DEFAULT_TARGET_HOST,
     port: int = DEFAULT_PORT,
 ) -> bool:
     """Connect to the Receiver's TCP socket and send the packed payload.
@@ -83,6 +83,7 @@ async def send_payload_to_peer(
         reader, writer = await asyncio.open_connection(host=host, port=port)
         writer.write(payload)
         await writer.drain()
+        writer.write_eof()  # end of payload
         await reader.read(1024)
 
         writer.close()

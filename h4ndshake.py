@@ -3,14 +3,12 @@
 
 import argparse
 import asyncio
-import glob
-import os
-import readline
 import sys
 from pathlib import Path
 
 from rich.align import Align
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.prompt import Prompt
 
@@ -18,6 +16,11 @@ import network
 from crypto import aes, dh, rsa
 
 console = Console()
+
+
+def exit_app() -> None:
+    console.print("\n[bold cyan]:: Exiting h4ndshake. Goodbye![/]")
+    sys.exit(0)
 
 
 def show_welcome() -> None:
@@ -38,66 +41,82 @@ def show_welcome() -> None:
     )
 
 
-def _complete_path(text: str, state: int) -> str | None:
-    """Readline Tab-completion callback for filesystem paths."""
-    expanded = os.path.expanduser(text)
-    matches = [f"{m}/" if os.path.isdir(m) else m for m in glob.glob(f"{expanded}*")]
-    return matches[state] if state < len(matches) else None
-
-
 def prompt_filepath(
-    prompt_text: str = "Enter file path (Tab to autocomplete)",
+    prompt_text: str = "Enter file path",
     must_exist: bool = True,
     default_filename: str = "decrypted_payload.bin",
 ) -> Path:
-    """Prompt for a valid file path with Tab autocompletion and a retry loop."""
-    readline.set_completer_delims(" \t\n;")
-    readline.parse_and_bind("tab: complete")
-    readline.set_completer(_complete_path)
-    try:
-        while True:
-            raw_path = Prompt.ask(
-                prompt_text,
-                default="" if must_exist else f"./{default_filename}",
-            ).strip()
-            if not raw_path:
-                console.print("[bold red]Error: Please enter a file path.[/]")
-                continue
+    """Prompt for a valid file path and a retry loop."""
+    while True:
+        raw_path = Prompt.ask(
+            prompt_text,
+            default="" if must_exist else f"./{default_filename}",
+        ).strip()
+        if not raw_path:
+            console.print("[bold red]Error: Please enter a file path.[/]")
+            continue
 
-            filepath = Path(raw_path).expanduser()
-            if must_exist:
-                if filepath.is_dir():
-                    console.print(
-                        f"[bold yellow]'{filepath}' is a directory. Please specify a file.[/]"
-                    )
-                elif not filepath.is_file():
-                    console.print(
-                        f"[bold red]Error: File '{filepath}' not found. Please try again.[/]"
-                    )
-                else:
-                    return filepath
+        filepath = Path(raw_path).expanduser()
+        if must_exist:
+            if filepath.is_dir():
+                console.print(
+                    f"[bold yellow]'{filepath}' is a directory. Please specify a file.[/]"
+                )
+            elif not filepath.is_file():
+                console.print(
+                    f"[bold red]Error: File '{filepath}' not found. Please try again.[/]"
+                )
             else:
-                if filepath.is_dir():
-                    filepath = filepath / default_filename
-                if not filepath.parent.exists():
-                    console.print(
-                        f"[bold red]Error: Parent directory '{filepath.parent}' does not exist.[/]"
-                    )
-                    continue
                 return filepath
-    finally:
-        readline.set_completer(None)
+        else:
+            if filepath.is_dir():
+                filepath = filepath / default_filename
+            if not filepath.parent.exists():
+                console.print(
+                    f"[bold red]Error: Parent directory '{filepath.parent}' does not exist.[/]"
+                )
+                continue
+            return filepath
 
 
-async def receiver(port: int) -> None:
-    """Interactive Receiver flow: generate keys, listen, and decrypt."""
+def prompt_port(default_port: int = network.DEFAULT_PORT) -> int:
+    """Prompt for a valid TCP port (1024-65535) with a default fallback."""
+    while True:
+        raw = Prompt.ask("Enter TCP port", default=str(default_port)).strip()
+        if raw.isdigit() and 1024 <= int(raw) <= 65535:
+            return int(raw)
+        console.print(
+            "[bold red]Error: Please enter a valid port between 1024 and 65535.[/]"
+        )
+
+
+def _format_aes_summary(
+    key: bytes, nonce: bytes, ciphertext: bytes, prefix: str = ""
+) -> str:
+    """Format AES-256-GCM key, nonce, ciphertext preview, and 16B tag for sender and receiver panels."""
+    raw_ciphertext, gcm_tag = ciphertext[:-16], ciphertext[-16:]
+    ciphertext_preview = (
+        f"{raw_ciphertext[:16].hex()}{'...' if len(raw_ciphertext) > 16 else ''}"
+    )
+    return (
+        f"{prefix}"
+        f"[bold]Ciphertext size:[/]     {len(ciphertext)} bytes ({len(raw_ciphertext)}B payload + 16B auth tag)\n"
+        f"[bold]AES-256 Key (hex):[/]   {key.hex()}\n"
+        f"[bold]AES Nonce (96-bit):[/]  {nonce.hex()}\n"
+        f"[bold]Ciphertext (hex):[/]    {ciphertext_preview}\n"
+        f"[bold]GCM Auth Tag (16B):[/]  {gcm_tag.hex()}"
+    )
+
+
+async def receiver() -> None:
+    """Interactive Receiver flow: generate keys, listen, decrypt."""
     with console.status(
         "[bold cyan]Generating ephemeral RSA-3072 & DHE-2048 keypairs in memory...[/]",
         spinner="dots",
     ):
         (
-            rsa_priv,
-            rsa_pub,
+            _rsa_priv,
+            _rsa_pub,
             rsa_fp,
             rsa_fp_hash,
             rsa_exponent,
@@ -109,10 +128,10 @@ async def receiver(port: int) -> None:
         ) = await asyncio.to_thread(rsa.generate_keypair)
 
         (
-            dh_priv,
-            dh_pub,
+            _dh_priv,
+            _dh_pub,
             dh_x_masked,
-            dh_bits,
+            _dh_x_bits,
             dh_p,
             dh_g,
             dh_y,
@@ -136,21 +155,25 @@ async def receiver(port: int) -> None:
         )
     )
 
+    port = network.DEFAULT_PORT
     while True:
-        with console.status(
-            f"[bold yellow]Listening on TCP port {port} for incoming connection (Ctrl+C to quit)...[/]",
-            spinner="point",
-        ):
-            key, nonce, ciphertext = await network.receive_payload_from_peer(port=port)
+        try:
+            with console.status(
+                f"[bold yellow]Listening on TCP port {port} for incoming connection (Ctrl+C to quit)...[/]",
+                spinner="point",
+            ):
+                key, nonce, ciphertext = await network.receive_payload_from_peer(
+                    port=port
+                )
+        except OSError as err:
+            reason = err.strerror or str(err)
+            console.print(f"[bold red]!! Port {port} is unavailable ({reason})[/]")
+            port = prompt_port(default_port=port + 1)
+            continue
 
-        raw_ct, gcm_tag = ciphertext[:-16], ciphertext[-16:]
         console.print(
             Panel(
-                f"[bold]Total Frame Size:[/]    {len(ciphertext)} bytes ({len(raw_ct)}B ciphertext + 16B tag)\n"
-                f"[bold]AES-256 Key (hex):[/]   {key.hex()}\n"
-                f"[bold]AES Nonce (96-bit):[/]  {nonce.hex()}\n"
-                f"[bold]Ciphertext (hex):[/]    {raw_ct[:16].hex()}{'...' if len(raw_ct) > 16 else ''}\n"
-                f"[bold]GCM Auth Tag (16B):[/]  {gcm_tag.hex()}",
+                _format_aes_summary(key, nonce, ciphertext),
                 title="TCP Socket Payload Received",
                 border_style="yellow",
             )
@@ -162,13 +185,16 @@ async def receiver(port: int) -> None:
             default="y",
         )
         if action == "q":
-            break
+            exit_app()
         if action == "y":
             try:
                 plaintext, tag_len, plain_len = aes.decrypt_data(ciphertext, key, nonce)
+                preview = escape(plaintext[:500].decode("utf-8", errors="replace"))
+                if plain_len > 500:
+                    preview += f"\n[dim]...\\[truncated {plain_len - 500} bytes][/]"
                 console.print(
                     Panel(
-                        plaintext.decode("utf-8", errors="replace"),
+                        preview,
                         title=f"Decrypted & Authenticated ({plain_len} bytes) | AES-GCM Tag Verified ({tag_len} bytes)",
                         border_style="green",
                     )
@@ -182,7 +208,7 @@ async def receiver(port: int) -> None:
                     == "y"
                 ):
                     save_path = prompt_filepath(
-                        prompt_text="Save destination path (Tab to autocomplete)",
+                        prompt_text="Save destination path",
                         must_exist=False,
                     )
                     save_path.write_bytes(plaintext)
@@ -190,15 +216,18 @@ async def receiver(port: int) -> None:
                         f"[bold green]:: Saved {plain_len} bytes to '{save_path}'[/]"
                     )
             except Exception as err:
-                console.print(f"[bold red]!! Decryption failed: {err}[/]")
+                console.print(
+                    f"[bold red]!! Decryption failed: {err or type(err).__name__}[/]"
+                )
 
-        if Prompt.ask("Continue listening?", choices=["y", "q"], default="y") == "q":
-            break
+        if Prompt.ask("Continue listening?", choices=["y", "n"], default="y") == "n":
+            exit_app()
 
 
-async def sender(host: str, port: int) -> None:
+async def sender() -> None:
     """Interactive Sender flow: input text/file, encrypt with AES-GCM, and send."""
-    target = host
+    target = network.DEFAULT_TARGET_HOST
+    port = network.DEFAULT_PORT
     while True:
         mode = Prompt.ask(
             "\nSend [bold]t[/]ext, [bold]f[/]ile or [bold]q[/]uit?",
@@ -206,7 +235,7 @@ async def sender(host: str, port: int) -> None:
             default="t",
         )
         if mode == "q":
-            break
+            exit_app()
 
         if mode == "t":
             msg = Prompt.ask("Enter message to encrypt")
@@ -221,17 +250,10 @@ async def sender(host: str, port: int) -> None:
             mode_info = f"File: {filepath}"
 
         key, nonce, ciphertext, p_len, c_len = aes.encrypt_data(data)
-        raw_ct, gcm_tag = ciphertext[:-16], ciphertext[-16:]
-
+        prefix = f"[bold]Mode:[/]                {mode_info}\n[bold]Plaintext size:[/]      {p_len} bytes\n"
         console.print(
             Panel(
-                f"[bold]Mode:[/]                {mode_info}\n"
-                f"[bold]Plaintext size:[/]      {p_len} bytes\n"
-                f"[bold]Ciphertext size:[/]     {c_len} bytes ({len(raw_ct)}B payload + 16B auth tag)\n"
-                f"[bold]AES-256 Key (hex):[/]   {key.hex()}\n"
-                f"[bold]AES Nonce (96-bit):[/]  {nonce.hex()}\n"
-                f"[bold]Ciphertext (hex):[/]    {raw_ct[:16].hex()}{'...' if len(raw_ct) > 16 else ''}\n"
-                f"[bold]GCM Auth Tag (16B):[/]  {gcm_tag.hex()}",
+                _format_aes_summary(key, nonce, ciphertext, prefix=prefix),
                 title="Encrypted with AES-256-GCM",
                 border_style="magenta",
             )
@@ -239,13 +261,20 @@ async def sender(host: str, port: int) -> None:
 
         target = Prompt.ask("Enter Receiver IP/Host (or 'q' to quit)", default=target)
         if target.lower() == "q":
-            break
+            exit_app()
 
-        if await network.send_payload_to_peer(
-            key, nonce, ciphertext, host=target, port=port
+        port = prompt_port(default_port=port)
+
+        with console.status(
+            f"[bold magenta] Transmitting {c_len:,} bytes to {target}:{port}...[/]",
+            spinner="dots",
         ):
+            success = await network.send_payload_to_peer(
+                key, nonce, ciphertext, host=target, port=port
+            )
+        if success:
             console.print(
-                f"[bold green]:: Transmitted {c_len} bytes to Receiver ({target}:{port}) successfully![/]"
+                f"[bold green]:: Transmitted {c_len:,} bytes to Receiver ({target}:{port}) successfully![/]"
             )
         else:
             console.print(
@@ -271,16 +300,15 @@ async def main() -> None:
         "Select mode", choices=["s", "r", "q"], default="r"
     )
     if choice == "q":
-        sys.exit(0)
+        exit_app()
     elif choice in ("r", "receive"):
-        await receiver(args.port)
+        await receiver()
     else:
-        await sender(args.host, args.port)
+        await sender()
 
 
 if __name__ == "__main__":
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
-        console.print("\n[bold cyan]:: Exiting h4ndshake. Goodbye![/]")
-        sys.exit(0)
+        exit_app()
