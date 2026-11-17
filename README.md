@@ -97,7 +97,7 @@ python3 -m http.server -d docs/
 [docs](https://packaging.python.org/en/latest/tutorials/packaging-projects/)
 
 ## future work
-- complete work on [textual](https://github.com/Textualize/textual) ui in [./textual-test.py]
+    - complete work on [textual](https://github.com/Textualize/textual) ui in [./extra/textual-x.py]
 - update [Diffie-Hellman](./crypto/dh.py) to Elliptic-Curve
 - use [drand](https://docs.drand.love/developer/) for random number generation
 - option to use hardware key ([yubikey](https://github.com/Yubico/yubikey-manager)) to store public/private keys
