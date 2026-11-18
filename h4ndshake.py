@@ -60,7 +60,7 @@ def prompt_filepath(prompt_text: str = "Enter file path", must_exist: bool = Tru
 			raw_path = Prompt.ask(prompt_text, default="" if must_exist else f"./{default_filename}").strip()
 			if not raw_path:
 				console.print("[bold red]Error: Please enter a file path.[/]")
-				continue  # <-- Indented properly here
+				continue
 
 			filepath = Path(raw_path).expanduser()
 			if must_exist:
@@ -159,13 +159,7 @@ async def receiver() -> None:
 			port = prompt_port(default_port=port + 1)
 			continue
 
-		console.print(
-			Panel(
-				_format_aes_summary(key, nonce, ciphertext),
-				title="TCP Socket Payload Received",
-				border_style="yellow",
-			)
-		)
+		console.print(Panel(_format_aes_summary(key, nonce, ciphertext), title="TCP Socket Payload Received", border_style="yellow"))
 
 		action = Prompt.ask(
 			"Action ([bold]y[/]=decrypt, [bold]n[/]=skip, [bold]q[/]=quit)",
@@ -199,11 +193,7 @@ async def sender() -> None:
 	target = network.DEFAULT_TARGET_HOST
 	port = network.DEFAULT_PORT
 	while True:
-		mode = Prompt.ask(
-			"\nSend [bold]t[/]ext, [bold]f[/]ile or [bold]q[/]uit?",
-			choices=["t", "f", "q"],
-			default="t",
-		)
+		mode = Prompt.ask("\nSend [bold]t[/]ext, [bold]f[/]ile or [bold]q[/]uit?", choices=["t", "f", "q"], default="t")
 		if mode == "q":
 			exit_app()
 

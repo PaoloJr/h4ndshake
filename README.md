@@ -69,7 +69,7 @@ sequenceDiagram
 ### dependencies
 
 Cryptography: [pyca/cryptography](https://cryptography.io/en/latest/); depends on [openssl](https://cryptography.io/en/latest/openssl/) \
-Connection: [socket](https://docs.python.org/3/library/socket.html) and [asyncio](https://docs.python.org/3/library/asyncio.html) \
+Connection: [asyncio](https://docs.python.org/3/library/asyncio.html) depends on [socket](https://docs.python.org/3/library/socket.html)
 UI (interative cli): [rich](https://github.com/Textualize/rich) \
 Docs: [pdoc](https://pdoc.dev/docs/pdoc.html)
 
@@ -102,6 +102,7 @@ python3 -m http.server -d docs/
 - implement [Shamir Secret Sharing](https://dl.acm.org/doi/10.1145/359168.359176)
 - AES as stream cipher (CTR mode) to simulate OTP (Vernam) cipher
 - El Gamal signature scheme (fresh key for each block, slower but more secure) using [pycryptodome](https://www.pycryptodome.org/src/public_key/elgamal)
+- implement [PAKE-based](https://en.wikipedia.org/wiki/Password-authenticated_key_agreement) option
 - option to use hardware key ([yubikey](https://github.com/Yubico/yubikey-manager)) to store public/private keys
 - use PKI (certificates) for signatures/authentication
 - use AES-CBC with HMAC: longer 256-bit tag, but more complex (two distinct keys) and vulnerable to padding-oracle attacks
