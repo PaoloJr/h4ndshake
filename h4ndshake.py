@@ -219,6 +219,11 @@ async def sender() -> None:
 
 		port = prompt_port(default_port=port)
 
+		# TODO: work on DH and RSA handshakes here
+		# first, DH exchange
+		# second, RSA encrypt AES key
+		# third, encrypt with DH key and transmit
+
 		with console.status(f"[bold magenta] Transmitting {c_len:,} bytes to {target}:{port}...[/]", spinner="dots"):
 			success = await network.send_payload_to_peer(key, nonce, ciphertext, host=target, port=port)
 		if success:

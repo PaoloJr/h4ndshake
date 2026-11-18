@@ -11,6 +11,8 @@ DEFAULT_LISTEN_HOST = "0.0.0.0"
 DEFAULT_TARGET_HOST = "127.0.0.1"
 DEFAULT_PORT = 54545
 
+# TODO: should also handle WAN with TCP/TURN relay
+
 
 def pack_payload(key: bytes, nonce: bytes, ciphertext: bytes) -> bytes:
 	"""Pack 32-byte AES key, 12-byte nonce, and ciphertext into a single frame."""
