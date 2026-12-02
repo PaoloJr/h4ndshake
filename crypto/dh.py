@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Ephemeral Diffie-Hellman (EDH) key exchange module for h4ndshake.
+"""Diffie-Hellman Ephemeral (DHE) key exchange module for h4ndshake.
 
-Provides 3072-bit EDH parameter and keypair generation, PEM serialization, secure key-exchange and HKDF-SHA256 key derivation for both principals to execute.
+Provides 3072-bit DHE parameter and keypair generation, PEM serialization, secure key-exchange and HKDF-SHA256 key derivation for both principals to execute.
 
 main concepts/classes used from pyca/cryptography: <br>
 [DHPublicKey class](https://cryptography.io/en/latest/hazmat/primitives/asymmetric/dh/#cryptography.hazmat.primitives.asymmetric.dh.DHPublicKey) <br>
@@ -34,7 +34,7 @@ def generate_parameters(key_size: int = 3072) -> dh.DHParameters:
 def generate_keypair(
 	parameters: dh.DHParameters | None = None,
 ) -> tuple[dh.DHPrivateKey, dh.DHPublicKey, str, int, int, int, int]:
-	"""Generate a fresh ephemeral EDH keypair and extract components for UI (masked private components).
+	"""Generate a fresh ephemeral DHE keypair and extract components for UI (masked private components).
 
 	Args: <br>
 	    &nbsp; parameters: Optional pre-generated 'dh.DHParameters'. If 'None', generates fresh 3072 parameters.
@@ -104,7 +104,7 @@ def load_public_key(pem_bytes: bytes) -> dh.DHPublicKey:
 
 
 def derive_shared_key(private_key: dh.DHPrivateKey, peer_public_key: dh.DHPublicKey) -> bytes:
-	"""Perform EDH exchange and derive a 256-bit shared session key via HKDF-SHA256
+	"""Perform DHE exchange and derive a 256-bit shared session key via HKDF-SHA256
 
 	Args: <br>
 	    &nbsp; private_key: Ephemeral 'DHPrivateKey' object <br>

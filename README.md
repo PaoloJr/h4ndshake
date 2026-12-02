@@ -18,7 +18,7 @@ pip install -r requirements.txt
 ## cryptographic design choices
 - **Symmetric Encryption (AES-256-GCM):** Stream-cipher mode - provides confidentiality, integrity, and authenticity into a single AEAD primitive with a 96-bit nonce, 128-bit (16-byte) authentication tag verification, and optional passphrase binding via Associated Data (AAD).
 - **Asymmetric Encryption (RSA-3072 OAEP):** Inner key-wrapping layer using SHA-256 / MGF1-SHA256 to encrypt the 32-byte AES session key (restricted to payloads $\le 318$ bytes, outputting 384 bytes).
-- **Key Exchange (DHE-3072 + HKDF-SHA256):** Ephemeral Diffie-Hellman derives a 256-bit shared key to wrap the RSA-encrypted AES key via AES-256-GCM. Keys exist purely in volatile RAM and are purged on exit (providing forward secrecy and deniable authentication).
+- **Key Exchange (DHE-3072 + HKDF-SHA256):** Diffie-Hellman Ephemeral derives a 256-bit shared key to wrap the RSA-encrypted AES key via AES-256-GCM. Keys exist purely in volatile RAM and are purged on exit (providing forward secrecy and deniable authentication).
 - using [pyca/cryptography](https://cryptography.io/en/stable/random-numbers/) recommendation for random number generation
 
 ### sequences
