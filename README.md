@@ -16,51 +16,58 @@ pip install -r requirements.txt
 ```
 
 ## cryptographic design choices
-- **Symmetric Encryption (AES-GCM):** Combine confidentiality and integrity into a single AEAD primitive with 128-bit tag verification
-- **Asymmetric Key Wrapping (RSA-3072 OAEP):** Used to securely encrypt the ephemeral AES key. Restricted to payload size under 318 bytes.
-- **Key Exchange (EDH):** Ephemeral Diffie-Hellman provides forward-secrecy; keys exist purely in volatile memory and purged upon session teardown.
+- **Symmetric Encryption (AES-256-GCM):** Stream-cipher mode - provides confidentiality, integrity, and authenticity into a single AEAD primitive with a 96-bit nonce, 128-bit (16-byte) authentication tag verification, and optional passphrase binding via Associated Data (AAD).
+- **Asymmetric Encryption (RSA-3072 OAEP):** Inner key-wrapping layer using SHA-256 / MGF1-SHA256 to encrypt the 32-byte AES session key (restricted to payloads $\le 318$ bytes, outputting 384 bytes).
+- **Key Exchange (DHE-3072 + HKDF-SHA256):** Ephemeral Diffie-Hellman derives a 256-bit shared key to wrap the RSA-encrypted AES key via AES-256-GCM. Keys exist purely in volatile RAM and are purged on exit (providing forward secrecy and deniable authentication).
 - using [pyca/cryptography](https://cryptography.io/en/stable/random-numbers/) recommendation for random number generation
 
 ### sequences
 ```mermaid
 sequenceDiagram
     autonumber
-    actor S as Sender (SendScreen)
-    participant N as Network Pipe (LAN / TCP Relay)
-    actor R as Receiver (ReceiveScreen)
+    actor S as Sender (Rich CLI: 's')
+    participant N as Asyncio TCP Socket (network.py)
+    actor R as Receiver (Rich CLI: 'r')
 
     rect rgb(40, 44, 52)
-    Note over S,R: Phase 1: Out-of-Band Setup & Key Generation
-    S<<-->>R: 1. Share Pre-Shared Key (PSK) / Auth Code out-of-band (Signal / WhatsApp)
-    R->>R: 2. Press 'k': Generate ephemeral RSA-3072 & DHE keypairs in RAM
-    R->>N: 3. Press 'l': Broadcast on Local LAN (UDP) & listen on TCP Relay
-    end
-
-    rect rgb(35, 50, 60)
-    Note over S,R: Phase 2: Connection & Ephemeral Key Exchange (RSA + DHE)
-    S->>N: Connect to Receiver (Local LAN first, Relay fallback)
-    N->>R: Establish raw P2P byte stream
-    R->>S: 4. Send RSA Public Key (e, n) + DHE Public Key (g^b mod p)
-    S->>R: Send Sender DHE Public Key (g^a mod p)
-    Note over S,R: Both peers derive shared 32-byte DHE session key via HKDF-SHA256
+    Note over S,R: Phase 1: Receiver Ephemeral Key Setup & TCP Listener
+    R->>R: Generate ephemeral RSA-3072 & DHE-3072 keypairs in RAM
+    R->>R: Serialize public keys (PEM) & display 16-char SHA-256 RSA Fingerprint
+    R->>N: Bind & listen on TCP port (default 54545, fallback prompt if busy)
     end
 
     rect rgb(45, 40, 60)
-    Note over S,R: Phase 3: In-Memory Text Canary (Channel Verification)
-    S->>S: 5a. Press 'e': Encrypt test text with AES-GCM (bound to PSK)
-    S->>S: Encrypt AES key with Receiver RSA-3072 Public Key (OAEP)
-    S->>R: Press 's': Transmit [DHE-wrapped RSA(AES Key) + IV/Nonce + AES-GCM Ciphertext]
-    R->>R: 6a. Press 'd': Unwrap with DHE key -> RSA Private Key -> AES-GCM + PSK
-    R<<-->>S: Confirm test text matches out-of-band (Zero disk footprint)
+    Note over S,R: Phase 2: Sender Payload Selection & AES-256-GCM Encryption
+    S->>S: Choose text ('t') or file ('f') & enter optional passphrase (AAD, min 12 chars)
+    S->>S: Generate random 32B AES-256 key & 12B nonce
+    S->>S: Encrypt payload with AES-256-GCM (+ optional AAD) -> Ciphertext + 16B GCM Tag
+    S->>S: Enter Receiver IP/Host & TCP port
+    end
+
+    rect rgb(35, 50, 60)
+    Note over S,R: Phase 3: TCP Handshake, Ephemeral DH Exchange & Double Key Wrapping
+    S->>N: Open TCP connection to Receiver
+    N->>S: Send length-prefixed (!II) Receiver RSA-3072 & DHE-3072 Public Keys (PEM)
+    S->>S: Load peer keys & compute Receiver 16-char RSA Public-Key Fingerprint
+    S->>S: Generate Sender ephemeral DHE-3072 keypair (y_S = g^x_S mod p) from Receiver (p, g)
+    S->>S: Derive 32B DHE Shared Key via HKDF-SHA256
+    S<<-->>R: Out-of-band check (Signal/WhatsApp): Confirm RSA Fingerprint ('y'/'n') & share optional AAD
+    S->>S: Inner wrap: RSA-3072 OAEP encrypt 32B AES key -> 384B RSA ciphertext
+    S->>S: Outer wrap: AES-256-GCM encrypt 384B RSA block with DHE Shared Key -> 12B Nonce + 400B (incl. 16B tag)
+    S->>N: Send [4B len + Sender DHE PubKey | 12B DHE Nonce | 400B Wrapped Key | 12B AES Nonce | Ciphertext] + EOF
     end
 
     rect rgb(35, 55, 45)
-    Note over S,R: Phase 4: Authenticated File Transmission
-    S->>S: 5b. Select file & press 'e': Encrypt file with fresh AES-GCM key + PSK
-    S->>S: Encrypt AES key with RSA-3072 OAEP & wrap with DHE session key
-    S->>R: Press 's': Stream encrypted file payload over pipe
-    R->>R: 6b. Press 'd': Decrypt via DHE -> RSA-3072 -> AES-GCM (verify PSK & tag)
-    R->>R: Write verified decrypted_<filename> to disk
+    Note over S,R: Phase 4: Receiver Unwrapping, Verification & Authenticated Decryption
+    N->>R: Unpack incoming wire frame, send 'ACK' to Sender & display wire summary
+    R->>R: Prompt action ('y'=decrypt, 'n'=skip, 'q'=quit)
+    R->>R: Derive identical 32B DHE Shared Key from Sender DHE PubKey via HKDF-SHA256
+    R->>R: Outer unwrap: Verify 16B DHE-GCM tag & decrypt -> 384B RSA ciphertext
+    R->>R: Inner unwrap: Decrypt via RSA-3072 Private Key (OAEP) -> recover 32B AES-256 key
+    S<<-->>R: Principals can verify all 3: (1) RSA Fingerprint, (2) Derived DHE Shared Key & (3) Optional AAD
+    R->>R: Enter optional passphrase (AAD, with retry on mismatch) & verify 16B payload AES-GCM tag
+    R->>R: Preview authenticated plaintext in RAM & optionally save decrypted file to disk
+    R->>R: Continue listening ('y') or quit ('n') & purge ephemeral keys from RAM
     end
 ```
 
@@ -100,7 +107,6 @@ python3 -m http.server -d docs/
 - update [Diffie-Hellman](./crypto/dh.py) to Elliptic-Curve (ECDH)
 - use [drand](https://docs.drand.love/developer/) for random number generation (reduce local compute usage but introduce some latency)
 - implement [Shamir Secret Sharing](https://dl.acm.org/doi/10.1145/359168.359176) option
-- AES as stream cipher (CTR mode) to simulate OTP (Vernam) cipher
 - El Gamal signature scheme (fresh key for each block, slower but more secure) using [pycryptodome](https://www.pycryptodome.org/src/public_key/elgamal)
 - implement [PAKE-based](https://en.wikipedia.org/wiki/Password-authenticated_key_agreement) option
 - option to use hardware key ([yubikey](https://github.com/Yubico/yubikey-manager)) to store public/private keys

@@ -23,7 +23,7 @@ def generate_parameters(key_size: int = 3072) -> dh.DHParameters:
 	"""Generate global DH parameters (prime p and generator g)
 
 	Args: <br>
-	    &nbsp; key_size: Bit length of prime modulus 'p' (default = 2048)
+	    &nbsp; key_size: Bit length of prime modulus 'p' (default = 3072)
 
 	Returns: <br>
 	    &nbsp; dh.DHParameters: Reusable DH parameter object containing 'p' and 'g'
@@ -37,7 +37,7 @@ def generate_keypair(
 	"""Generate a fresh ephemeral EDH keypair and extract components for UI (masked private components).
 
 	Args: <br>
-	    &nbsp; parameters: Optional pre-generated 'dh.DHParameters'. If 'None', generates fresh 2048 parameters.
+	    &nbsp; parameters: Optional pre-generated 'dh.DHParameters'. If 'None', generates fresh 3072 parameters.
 
 	Returns: <br>
 	    &nbsp; tuple: 7-element tuple containing: <br>
@@ -50,7 +50,7 @@ def generate_keypair(
 	    &nbsp;&nbsp; y_int: Ephemeral public value $y$ as an integer <br>
 	"""
 	if parameters is None:
-		parameters = generate_parameters(2048)
+		parameters = generate_parameters()
 
 	private_key = parameters.generate_private_key()
 	public_key = private_key.public_key()

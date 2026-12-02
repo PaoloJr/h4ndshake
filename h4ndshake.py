@@ -19,8 +19,11 @@ from rich.prompt import Prompt
 import network
 from crypto import aes, dh, rsa
 
+__all__ = ["MIN_AAD_LEN", "main", "receiver", "sender"]
+
 console = Console()
 MIN_AAD_LEN = 12
+"""Minimum character length required when the Sender provides an optional passphrase (AAD)."""
 
 readline.set_completer_delims(" \t\n;")
 readline.parse_and_bind("tab: complete")
@@ -47,8 +50,8 @@ def show_welcome() -> None:
 	console.print(Align.center(Panel(welcome_text, border_style="cyan", padding=(1, 4))))
 
 
-def _complete_path(text: str, state: int) -> str | None:
-	"""Readline Tab-completion callback for filesystem paths."""
+def complete_path(text: str, state: int) -> str | None:
+	"""Readline Tab-completion for filesystem paths."""
 	expanded = os.path.expanduser(text)
 	matches = [f"{m}/" if os.path.isdir(m) else m for m in glob.glob(f"{expanded}*")]
 	return matches[state] if state < len(matches) else None
@@ -56,7 +59,7 @@ def _complete_path(text: str, state: int) -> str | None:
 
 def prompt_filepath(prompt_text: str = "Enter file path", must_exist: bool = True, default_filename: str = "decrypted_payload.bin") -> Path:
 	"""Prompt for a valid file path and a retry loop."""
-	readline.set_completer(_complete_path)
+	readline.set_completer(complete_path)
 	try:
 		while True:
 			raw_path = Prompt.ask(prompt_text, default="" if must_exist else f"./{default_filename}").strip()
@@ -107,7 +110,7 @@ def prompt_aad(for_decrypt: bool = False) -> bytes | None:
 		console.print(f"[bold red]Error: Passphrase must be at least {MIN_AAD_LEN} characters (or press Enter to skip).[/]")
 
 
-def _format_aes_summary(key: bytes, nonce: bytes, ciphertext: bytes, aad: bytes | None = None, prefix: str = "") -> str:
+def format_aes_summary(key: bytes, nonce: bytes, ciphertext: bytes, aad: bytes | None = None, prefix: str = "") -> str:
 	"""Format AES-256-GCM key, nonce, AAD status, ciphertext preview, and 16B tag for sender panels."""
 	raw_ciphertext, gcm_tag = ciphertext[:-16], ciphertext[-16:]
 	ciphertext_preview = f"{raw_ciphertext[:16].hex()}{'...' if len(raw_ciphertext) > 16 else ''}"
@@ -123,7 +126,7 @@ def _format_aes_summary(key: bytes, nonce: bytes, ciphertext: bytes, aad: bytes 
 	)
 
 
-def _format_wire_summary(sender_dh_pem: bytes, dh_nonce: bytes, dh_wrapped_key: bytes, aes_nonce: bytes, ciphertext: bytes) -> str:
+def format_wire_summary(sender_dh_pem: bytes, dh_nonce: bytes, dh_wrapped_key: bytes, aes_nonce: bytes, ciphertext: bytes) -> str:
 	"""Format incoming encrypted wire frame summary on the Receiver before unwrapping."""
 	raw_ciphertext, gcm_tag = ciphertext[:-16], ciphertext[-16:]
 	ciphertext_preview = f"{raw_ciphertext[:16].hex()}{'...' if len(raw_ciphertext) > 16 else ''}"
@@ -199,7 +202,7 @@ async def receiver() -> None:
 
 		console.print(
 			Panel(
-				_format_wire_summary(sender_dh_pem, dh_nonce, dh_wrapped_key, aes_nonce, ciphertext),
+				format_wire_summary(sender_dh_pem, dh_nonce, dh_wrapped_key, aes_nonce, ciphertext),
 				title="TCP Socket Payload Received",
 				border_style="yellow",
 			)
@@ -228,7 +231,7 @@ async def receiver() -> None:
 						f"[bold]Derived DHE Shared Key:[/]      {dh_shared_key.hex()}\n"
 						f"[bold]DHE-GCM Tag Verified:[/]        {dh_tag_len} bytes ({rsa_cipher_len}B RSA ciphertext unwrapped)\n"
 						f"[bold]Recovered AES-256 Key:[/]       {aes_key.hex()} ({aes_key_len} bytes)",
-						title="Handshake Unwrapped (DHE-2048 -> RSA-3072 OAEP -> AES-256 Key)",
+						title="Handshake Unwrapped (DHE-3072 -> RSA-3072 OAEP -> AES-256 Key)",
 						border_style="cyan",
 					)
 				)
@@ -292,7 +295,7 @@ async def sender() -> None:
 		aes_key, aes_nonce, ciphertext, p_len, c_len = aes.encrypt_data(data, associated_data=aad)
 		prefix = f"[bold]Mode:[/]                {mode_info}\n[bold]Plaintext size:[/]      {p_len} bytes\n"
 		console.print(
-			Panel(_format_aes_summary(aes_key, aes_nonce, ciphertext, aad=aad, prefix=prefix), title="Encrypted with AES-256-GCM", border_style="magenta")
+			Panel(format_aes_summary(aes_key, aes_nonce, ciphertext, aad=aad, prefix=prefix), title="Encrypted with AES-256-GCM", border_style="magenta")
 		)
 
 		target = Prompt.ask("Enter Receiver IP/Host (or 'q' to quit)", default=target)

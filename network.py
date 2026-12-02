@@ -8,6 +8,12 @@ relay fallback, and secure transmission (packing/unpacking) of RSA/DH public key
 import asyncio
 import struct
 
+__all__ = [
+	"receive_payload_from_peer",
+	"send_payload_to_peer",
+	"start_handshake_with_peer",
+]
+
 DEFAULT_LISTEN_HOST = "0.0.0.0"
 DEFAULT_TARGET_HOST = "127.0.0.1"
 DEFAULT_PORT = 54545
@@ -21,12 +27,12 @@ MIN_CIPHERTEXT_LEN = 16
 # TODO: should also handle WAN with TCP/TURN relay
 
 
-def _pack_public_keys(rsa_pem: bytes, dh_pem: bytes) -> bytes:
+def pack_public_keys(rsa_pem: bytes, dh_pem: bytes) -> bytes:
 	"""Pack Receiver's PEM-encoded RSA and DH public keys with 4-byte length prefixes."""
 	return struct.pack("!II", len(rsa_pem), len(dh_pem)) + rsa_pem + dh_pem
 
 
-def _unpack_public_keys(data: bytes) -> tuple[bytes, bytes]:
+def unpack_public_keys(data: bytes) -> tuple[bytes, bytes]:
 	"""Unpack Receiver's (rsa_pem, dh_pem) from raw length-prefixed socket bytes."""
 	if len(data) < 8:
 		raise ValueError(f"Malformed public key header: expected >= 8 bytes, got {len(data)}.")
@@ -36,7 +42,7 @@ def _unpack_public_keys(data: bytes) -> tuple[bytes, bytes]:
 	return data[8 : 8 + rsa_len], data[8 + rsa_len :]
 
 
-def _pack_payload(
+def pack_payload(
 	sender_dh_pem: bytes,
 	dh_nonce: bytes,
 	dh_wrapped_key: bytes,
@@ -95,7 +101,7 @@ async def start_handshake_with_peer(
 		header = await reader.readexactly(8)
 		rsa_len, dh_len = struct.unpack("!II", header)
 		body = await reader.readexactly(rsa_len + dh_len)
-		rsa_pem, dh_pem = _unpack_public_keys(header + body)
+		rsa_pem, dh_pem = unpack_public_keys(header + body)
 		return rsa_pem, dh_pem, reader, writer
 	except Exception:
 		return None
@@ -124,7 +130,7 @@ async def send_payload_to_peer(
 	Returns: <br>
 	    &nbsp; bool: True if transmission and ACK succeeded, False otherwise.
 	"""
-	payload = _pack_payload(sender_dh_pem, dh_nonce, dh_wrapped_key, aes_nonce, ciphertext)
+	payload = pack_payload(sender_dh_pem, dh_nonce, dh_wrapped_key, aes_nonce, ciphertext)
 	try:
 		writer.write(payload)
 		await writer.drain()
@@ -147,7 +153,7 @@ async def receive_payload_from_peer(
 
 	Args: <br>
 	    &nbsp; rsa_pem: Receiver's PEM-encoded RSA-3072 public key. <br>
-	    &nbsp; dh_pem: Receiver's PEM-encoded DHE-2048 public key. <br>
+	    &nbsp; dh_pem: Receiver's PEM-encoded DHE-3072 public key. <br>
 	    &nbsp; host: Interface to bind to (default `0.0.0.0` = all network cards). <br>
 	    &nbsp; port: TCP port to listen on (default `54545`).
 
@@ -156,9 +162,9 @@ async def receive_payload_from_peer(
 	"""
 	loop = asyncio.get_running_loop()
 	received_future: asyncio.Future[tuple[bytes, bytes, bytes, bytes, bytes]] = loop.create_future()
-	pub_keys_frame = _pack_public_keys(rsa_pem, dh_pem)
+	pub_keys_frame = pack_public_keys(rsa_pem, dh_pem)
 
-	async def _handle_one_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+	async def handle_one_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
 		try:
 			writer.write(pub_keys_frame)
 			await writer.drain()
@@ -176,6 +182,6 @@ async def receive_payload_from_peer(
 		finally:
 			await close_stream(writer)
 
-	server = await asyncio.start_server(_handle_one_client, host=host, port=port)
+	server = await asyncio.start_server(handle_one_client, host=host, port=port)
 	async with server:
 		return await received_future
