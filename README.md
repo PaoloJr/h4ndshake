@@ -85,7 +85,7 @@ sequenceDiagram
 ### dependencies
 
 Cryptography: [pyca/cryptography](https://cryptography.io/en/latest/); depends on [openssl](https://cryptography.io/en/latest/openssl/) \
-Connection: [asyncio](https://docs.python.org/3/library/asyncio.html) depends on [socket](https://docs.python.org/3/library/socket.html)
+Connection: [asyncio](https://docs.python.org/3/library/asyncio.html) depends on [socket](https://docs.python.org/3/library/socket.html) \
 UI (interative cli): [rich](https://github.com/Textualize/rich) \
 Docs: [pdoc](https://pdoc.dev/docs/pdoc.html)
 
