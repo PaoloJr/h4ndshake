@@ -24,7 +24,7 @@ def encrypt_data(
 	Args: <br>
 	    &nbsp; plaintext: raw bytes to encrypt <br>
 	    &nbsp; key: optional 256-bit (32-byte) symmetric key. If None, generates a fresh random key. <br>
-	    &nbsp; associated_data: optional additional authenticated data bound to the GCM tag (string provided by sender).
+	    &nbsp; associated_data: optional additional authenticated data bound to the GCM tag (`h4ndshake.MIN_AAD_LEN` string provided by sender).
 
 	Returns: <br>
 	    &nbsp; tuple: a 5-element tuple containing: <br>

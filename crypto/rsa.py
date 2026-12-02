@@ -15,18 +15,9 @@ main concepts/classes used from pyca/cryptography: <br>
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
-__all__ = [
-	"decrypt_data",
-	"encrypt_data",
-	"generate_keypair",
-	"get_public_key_fingerprint",
-	"load_public_key",
-	"serialize_public_key",
-]
-
 
 def mask_int(val: int) -> str:
-	"""Format a large integer as a masked hex string with its bit length for UI display."""
+	"""@private Format a large integer as a masked hex string with its bit length for UI display."""
 	raw = val.to_bytes(length=(val.bit_length() + 7) // 8, byteorder="big")
 	return f"0x{raw[:2].hex()}...{raw[-2:].hex()} ({val.bit_length()} bits)"
 
