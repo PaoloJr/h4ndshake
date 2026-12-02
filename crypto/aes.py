@@ -14,13 +14,17 @@ import sys
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 
-# TODO: for encrypt_date and decrypt_date
-# use associated data (option for sender to share with receiver); if not used, sender will share the RSA fingerprint with receiver (out-of-band) and confirm
-def encrypt_data(plaintext: bytes) -> tuple[bytes, bytes, bytes, int, int]:
+def encrypt_data(
+	plaintext: bytes,
+	key: bytes | None = None,
+	associated_data: bytes | None = None,
+) -> tuple[bytes, bytes, bytes, int, int]:
 	"""Encrypt plaintext using AES-GCM with 256-bit key and 96-bit nonce
 
 	Args: <br>
-	    &nbsp; plaintext: raw bytes to encrypt
+	    &nbsp; plaintext: raw bytes to encrypt <br>
+	    &nbsp; key: optional 256-bit (32-byte) symmetric key. If None, generates a fresh random key. <br>
+	    &nbsp; associated_data: optional additional authenticated data bound to the GCM tag.
 
 	Returns: <br>
 	    &nbsp; tuple: a 5-element tuple containing: <br>
@@ -30,20 +34,27 @@ def encrypt_data(plaintext: bytes) -> tuple[bytes, bytes, bytes, int, int]:
 	    &nbsp;&nbsp; plain_len (int): Input plaintext byte length <br>
 	    &nbsp;&nbsp; cipher_len (int): Output ciphertext byte length (including 16-byte authentication tag)
 	"""
-	key = AESGCM.generate_key(bit_length=256)  # 32 bytes
+	if key is None:
+		key = AESGCM.generate_key(bit_length=256)  # 32 bytes
 	nonce = os.urandom(12)  # NIST recommended 96-bit nonce for AES-GCM
 	aesgcm = AESGCM(key)
-	ciphertext = aesgcm.encrypt(nonce, plaintext, associated_data=None)
+	ciphertext = aesgcm.encrypt(nonce, plaintext, associated_data=associated_data)
 	return key, nonce, ciphertext, len(plaintext), len(ciphertext)
 
 
-def decrypt_data(ciphertext: bytes, key: bytes, nonce: bytes) -> tuple[bytes, int, int]:
+def decrypt_data(
+	ciphertext: bytes,
+	key: bytes,
+	nonce: bytes,
+	associated_data: bytes | None = None,
+) -> tuple[bytes, int, int]:
 	"""Decrypt and verify AES-GCM ciphertext
 
 	Args: <br>
 	    &nbsp; ciphertext: Encrypted bytes with appended authentication tag <br>
 	    &nbsp; key: 256-bit symmetric key <br>
-	    &nbsp; nonce: 96-bit nonce used during encryption
+	    &nbsp; nonce: 96-bit nonce used during encryption <br>
+	    &nbsp; associated_data: optional additional authenticated data bound during encryption
 
 	Returns: <br>
 	    &nbsp; tuple: 3-element tuple containing: <br>
@@ -55,7 +66,7 @@ def decrypt_data(ciphertext: bytes, key: bytes, nonce: bytes) -> tuple[bytes, in
 	    &nbsp; cyptography.exceptions.InvalidTag: If the authentication tag doesn’t validate this exception will be raised. This will occur when the ciphertext has been changed, but will also occur when the key, nonce, or associated data are wrong.
 	"""
 	aesgcm = AESGCM(key)
-	plaintext = aesgcm.decrypt(nonce, ciphertext, associated_data=None)
+	plaintext = aesgcm.decrypt(nonce, ciphertext, associated_data=associated_data)
 	tag_bytes = len(ciphertext) - len(plaintext)
 	return plaintext, tag_bytes, len(plaintext)
 
