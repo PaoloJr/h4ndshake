@@ -11,9 +11,18 @@
 # install runtime dependencies
 pip install -r requirements.txt
 
-# run application
+# run application (Receiver: './h4ndshake.py r' | Sender: './h4ndshake.py s')
 ./h4ndshake.py
 ```
+
+### WAN / internet transfers (via SSH reverse tunnel)
+Localhost (`127.0.0.1`) and LAN (`192.168.x.x`) transfers work directly without setup. To transfer over the internet across NAT/firewalls while keeping end-to-end encryption intact, forward the Receiver's port through a VPS with `GatewayPorts yes` enabled in `/etc/ssh/sshd_config` and TCP port `54545` open:
+
+```bash
+# on Receiver PC (forwards VPS:54545 -> local 127.0.0.1:54545; add -f to background)
+ssh -v -N -R 0.0.0.0:54545:127.0.0.1:54545 user@VPS_IP
+```
+The Receiver can simultaneously accept connections from `127.0.0.1` (localhost), `192.168.x.x` (LAN, bypassing the VPS), or `VPS_IP` (WAN).
 
 ## cryptographic design choices
 - **Symmetric Encryption (AES-256-GCM):** Stream-cipher mode - provides confidentiality, integrity, and authenticity into a single AEAD primitive with a 96-bit nonce, 128-bit (16-byte) authentication tag verification, and optional passphrase binding via Associated Data (AAD).
@@ -92,10 +101,10 @@ pip install -r requirements-dev.txt
 ### pdoc
 ```bash
 # start local server without logos
-pdoc ./crypto/*.py ./h4ndshake.py
+pdoc ./crypto/*.py ./network.py ./h4ndshake.py
 
 # build docs (testing for production)
-pdoc ./crypto/*.py ./h4ndshake.py -o docs/
+pdoc ./crypto/*.py ./network.py ./h4ndshake.py -o docs/
 # run http server after docs build
 python3 -m http.server -d docs/
 ```
@@ -112,4 +121,4 @@ python3 -m http.server -d docs/
 - option to use hardware key ([yubikey](https://github.com/Yubico/yubikey-manager)) to store public/private keys
 - use PKI (certificates) for signatures/authentication
 - implement [Post-Quantum Cryptography](https://csrc.nist.gov/Projects/post-quantum-cryptography)
-- use AES-CBC with HMAC: longer 256-bit tag, but more complex (two distinct keys) and vulnerable to padding-oracle attacks
+- integrate public TCP transit relays (e.g. [Magic Wormhole Transit Relay](https://magic-wormhole.readthedocs.io/en/latest/transit.html) or custom VPS socket relay for WAN NAT traversal
