@@ -115,10 +115,10 @@ python3 -m http.server -d docs/
 ## future work
 - update [Diffie-Hellman](./crypto/dh.py) to Elliptic-Curve (ECDH)
 - use [drand](https://docs.drand.love/developer/) for random number generation (reduce local compute usage but introduce some latency)
+- integrate a TCP transit relay with [Magic Wormhole Transit Relay](https://github.com/magic-wormhole/magic-wormhole-transit-relay) ([docs](https://magic-wormhole.readthedocs.io/en/latest/transit.html)) or [coturn](https://github.com/coturn/coturn) RFC 6062 TCP TURN server) for WAN NAT traversal
+- implement [PKI](https://cryptography.io/en/latest/x509/) option
 - implement [Shamir Secret Sharing](https://dl.acm.org/doi/10.1145/359168.359176) option
 - El Gamal signature scheme (fresh key for each block, slower but more secure) using [pycryptodome](https://www.pycryptodome.org/src/public_key/elgamal)
 - implement [PAKE-based](https://en.wikipedia.org/wiki/Password-authenticated_key_agreement) option
 - option to use hardware key ([yubikey](https://github.com/Yubico/yubikey-manager)) to store public/private keys
-- use PKI (certificates) for signatures/authentication
 - implement [Post-Quantum Cryptography](https://csrc.nist.gov/Projects/post-quantum-cryptography)
-- integrate a TCP transit relay with [Magic Wormhole Transit Relay](https://github.com/magic-wormhole/magic-wormhole-transit-relay) ([docs](https://magic-wormhole.readthedocs.io/en/latest/transit.html)) or [coturn](https://github.com/coturn/coturn) RFC 6062 TCP TURN server) for WAN NAT traversal

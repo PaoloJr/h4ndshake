@@ -100,12 +100,12 @@ def format_aes_summary(key: bytes, nonce: bytes, ciphertext: bytes, aad: bytes |
 	aad_info = f"Bound ({len(aad)} bytes)" if aad else "None (standard AES-GCM)"
 	return (
 		f"{prefix}"
-		f"[bold]Ciphertext size:[/]     {len(ciphertext)} bytes ({len(raw_ciphertext)}B payload + 16B auth tag)\n"
-		f"[bold]Associated Data:[/]     {aad_info}\n"
-		f"[bold]AES-256 Key (hex):[/]   {key.hex()}\n"
-		f"[bold]AES Nonce (96-bit):[/]  {nonce.hex()}\n"
-		f"[bold]Ciphertext (hex):[/]    {ciphertext_preview}\n"
-		f"[bold]GCM Auth Tag (16B):[/]  {gcm_tag.hex()}"
+		f"[bold]Ciphertext Size:[/]             {len(ciphertext)} bytes ({len(raw_ciphertext)}B payload + 16B auth tag)\n"
+		f"[bold]Associated Data (AAD):[/]       {aad_info}\n"
+		f"[bold]AES-256 Key (hex):[/]           {key.hex()}\n"
+		f"[bold]AES Nonce (96-bit):[/]          {nonce.hex()}\n"
+		f"[bold]Payload Ciphertext (hex):[/]    {ciphertext_preview}\n"
+		f"[bold]Payload GCM Auth Tag (16B):[/]  {gcm_tag.hex()}"
 	)
 
 
@@ -115,13 +115,13 @@ def format_wire_summary(sender_dh_pem: bytes, dh_nonce: bytes, dh_wrapped_key: b
 	ciphertext_preview = f"{raw_ciphertext[:16].hex()}{'...' if len(raw_ciphertext) > 16 else ''}"
 	raw_wrapped, dh_tag = dh_wrapped_key[:-16], dh_wrapped_key[-16:]
 	return (
-		f"[bold]Sender DHE PubKey:[/]   {len(sender_dh_pem)} bytes (PEM)\n"
-		f"[bold]DHE Nonce (96-bit):[/]  {dh_nonce.hex()}\n"
-		f"[bold]DHE-Wrapped Key:[/]     {raw_wrapped[:16].hex()}... ({len(dh_wrapped_key)}B: {len(raw_wrapped)}B RSA + 16B tag)\n"
-		f"[bold]DHE GCM Tag (16B):[/]   {dh_tag.hex()}\n"
-		f"[bold]AES Nonce (96-bit):[/]  {aes_nonce.hex()}\n"
-		f"[bold]Payload Ciphertext:[/]  {ciphertext_preview} ({len(ciphertext)}B: {len(raw_ciphertext)}B + 16B tag)\n"
-		f"[bold]Payload GCM Tag:[/]     {gcm_tag.hex()}"
+		f"[bold]DHE Public Key (g^y):[/]        {len(sender_dh_pem)} bytes (PEM)\n"
+		f"[bold]DHE Nonce (96-bit):[/]          {dh_nonce.hex()}\n"
+		f"[bold]DHE-Wrapped Key (hex):[/]       {raw_wrapped[:16].hex()}... ({len(dh_wrapped_key)}B: {len(raw_wrapped)}B RSA + 16B tag)\n"
+		f"[bold]DHE GCM Auth Tag (16B):[/]      {dh_tag.hex()}\n"
+		f"[bold]AES Nonce (96-bit):[/]          {aes_nonce.hex()}\n"
+		f"[bold]Payload Ciphertext (hex):[/]    {ciphertext_preview} ({len(ciphertext)}B: {len(raw_ciphertext)}B + 16B tag)\n"
+		f"[bold]Payload GCM Auth Tag (16B):[/]  {gcm_tag.hex()}"
 	)
 
 
@@ -158,14 +158,14 @@ async def receiver() -> None:
 		Panel(
 			f"[bold]RSA Public-Key Fingerprint:[/]  [bold green]{rsa_fp}[/] ({rsa_fp_hash})\n"
 			f"[bold]RSA Public Exponent 'e':[/]     {rsa_exponent}\n"
-			f"[bold]RSA Public Modulus n (hex):[/]  0x{hex(rsa_modulus)[2:10]}... ({rsa_modulus.bit_length()} bits)\n"
-			f"[bold]RSA Private key size:[/]        {rsa_key_size} bits\n"
+			f"[bold]RSA Public Modulus 'n':[/]      0x{hex(rsa_modulus)[2:10]}... ({rsa_modulus.bit_length()} bits)\n"
+			f"[bold]RSA Private Key Size:[/]        {rsa_key_size} bits\n"
 			f"[bold]RSA Private 'p':[/]             {rsa_p_masked}\n"
 			f"[bold]RSA Private 'q':[/]             {rsa_q_masked}\n"
 			f"[bold]RSA Private 'd':[/]             {rsa_d_masked}\n"
 			f"[bold]DHE Prime Modulus 'p':[/]       0x{hex(dh_p)[2:10]}... ({dh_p.bit_length()} bits)\n"
-			f"[bold]DHE Public Generator 'g':[/]    {dh_g}\n"
-			f"[bold]DHE Public Key 'y' (g^x):[/]    0x{hex(dh_y)[2:10]}... ({dh_y.bit_length()} bits)\n"
+			f"[bold]DHE Generator 'g':[/]           {dh_g}\n"
+			f"[bold]DHE Public Key (g^x):[/]        0x{hex(dh_y)[2:10]}... ({dh_y.bit_length()} bits)\n"
 			f"[bold]DHE Private Exponent 'x':[/]    {dh_x_masked}",
 			title="In-Memory Cryptographic Primitives Ready",
 			border_style="cyan",
@@ -210,10 +210,11 @@ async def receiver() -> None:
 				console.print(
 					Panel(
 						f"[bold]RSA Public-Key Fingerprint:[/]  [bold green]{rsa_fp}[/] ({rsa_fp_hash})\n"
-						f"[bold]Sender DHE Public Key 'y':[/]   0x{hex(sender_dh_y)[2:10]}... ({sender_dh_y.bit_length()} bits)\n"
-						f"[bold]Derived DHE Shared Key:[/]      {dh_shared_key.hex()}\n"
-						f"[bold]DHE-GCM Tag Verified:[/]        {dh_tag_len} bytes ({rsa_cipher_len}B RSA ciphertext unwrapped)\n"
-						f"[bold]Recovered AES-256 Key:[/]       {aes_key.hex()} ({aes_key_len} bytes)",
+						f"[bold]DHE Public Key (g^y):[/]        0x{hex(sender_dh_y)[2:10]}... ({sender_dh_y.bit_length()} bits)\n"
+						f"[bold]DHE Shared Key (hex):[/]        {dh_shared_key.hex()}\n"
+						f"[bold]DHE GCM Tag Verified:[/]        {dh_tag_len} bytes ({rsa_cipher_len}B unwrapped)\n"
+						f"[bold]RSA-Encrypted Key (hex):[/]     {rsa_enc_key[:16].hex()}... ({rsa_cipher_len}B -> {aes_key_len}B)\n"
+						f"[bold]AES-256 Key (hex):[/]           {aes_key.hex()}",
 						title="Handshake Unwrapped (DHE-3072 -> RSA-3072 OAEP -> AES-256 Key)",
 						border_style="cyan",
 					)
@@ -276,7 +277,7 @@ async def sender() -> None:
 
 		aad = prompt_aad(for_decrypt=False)
 		aes_key, aes_nonce, ciphertext, p_len, c_len = aes.encrypt_data(data, associated_data=aad)
-		prefix = f"[bold]Mode:[/]                {mode_info}\n[bold]Plaintext size:[/]      {p_len} bytes\n"
+		prefix = f"[bold]Mode:[/]                        {mode_info}\n[bold]Plaintext Size:[/]              {p_len} bytes\n"
 		console.print(
 			Panel(format_aes_summary(aes_key, aes_nonce, ciphertext, aad=aad, prefix=prefix), title="Encrypted with AES-256-GCM", border_style="magenta")
 		)
@@ -321,34 +322,36 @@ async def sender() -> None:
 
 		console.print(
 			Panel(
-				f"[bold]Receiver RSA Fingerprint:[/]     [bold green]{rec_rsa_fp}[/] ({rec_rsa_fp_hash})\n"
-				f"[bold]Receiver RSA Modulus 'n':[/]     0x{hex(rec_rsa_nums.n)[2:10]}... ({rec_rsa_nums.n.bit_length()} bits)\n"
-				f"[bold]DHE Shared Prime 'p':[/]         0x{hex(s_dh_p)[2:10]}... ({s_dh_p.bit_length()} bits)\n"
-				f"[bold]DHE Generator 'g':[/]            {s_dh_g}\n"
-				f"[bold]Receiver DHE Public 'y_R':[/]    0x{hex(rec_dh_y)[2:10]}... ({rec_dh_y.bit_length()} bits)\n"
-				f"[bold]Sender DHE Public 'y_S':[/]      0x{hex(s_dh_y)[2:10]}... ({s_dh_y.bit_length()} bits)\n"
-				f"[bold]Sender DHE Private 'x_S':[/]     {s_dh_x_masked}\n"
-				f"[bold]Derived DHE Shared Key:[/]       {dh_shared_key.hex()}",
+				f"[bold]RSA Public-Key Fingerprint:[/]  [bold green]{rec_rsa_fp}[/] ({rec_rsa_fp_hash})\n"
+				f"[bold]RSA Public Exponent 'e':[/]     {rec_rsa_nums.e}\n"
+				f"[bold]RSA Public Modulus 'n':[/]      0x{hex(rec_rsa_nums.n)[2:10]}... ({rec_rsa_nums.n.bit_length()} bits)\n"
+				f"[bold]DHE Prime Modulus 'p':[/]       0x{hex(s_dh_p)[2:10]}... ({s_dh_p.bit_length()} bits)\n"
+				f"[bold]DHE Generator 'g':[/]           {s_dh_g}\n"
+				f"[bold]DHE Public Key (g^x):[/]        0x{hex(rec_dh_y)[2:10]}... ({rec_dh_y.bit_length()} bits)\n"
+				f"[bold]DHE Public Key (g^y):[/]        0x{hex(s_dh_y)[2:10]}... ({s_dh_y.bit_length()} bits)\n"
+				f"[bold]DHE Private Exponent 'y':[/]    {s_dh_x_masked}\n"
+				f"[bold]DHE Shared Key (hex):[/]        {dh_shared_key.hex()}",
 				title="Peer Public Keys & Ephemeral DH Key Exchange",
 				border_style="cyan",
 			)
 		)
 
-		if Prompt.ask(f"Confirm Receiver RSA Fingerprint [bold green]{rec_rsa_fp}[/] & transmit?", choices=["y", "n"], default="y") == "n":
+		if Prompt.ask(f"Confirm RSA Public-Key Fingerprint [bold green]{rec_rsa_fp}[/] & transmit?", choices=["y", "n"], default="y") == "n":
 			await network.close_stream(writer)
 			console.print("[bold yellow]:: Transmission cancelled by Sender.[/]")
 			continue
 
 		rsa_enc_key, rsa_in_len, rsa_out_len, rsa_scheme, _ = rsa.encrypt_data(rec_rsa_pub, aes_key)
 		_, dh_nonce, dh_wrapped_key, _, dh_wrap_len = aes.encrypt_data(rsa_enc_key, key=dh_shared_key)
+		raw_wrapped, dh_tag = dh_wrapped_key[:-16], dh_wrapped_key[-16:]
 
 		console.print(
 			Panel(
-				f"[bold]RSA Wrapping Scheme:[/]          {rsa_scheme}\n"
-				f"[bold]RSA-Encrypted AES Key:[/]        {rsa_enc_key[:16].hex()}... ({rsa_in_len}B -> {rsa_out_len}B)\n"
-				f"[bold]DHE Wrapping Nonce (96-bit):[/]  {dh_nonce.hex()}\n"
-				f"[bold]DHE-Wrapped Key Ciphertext:[/]   {dh_wrapped_key[:16].hex()}... ({dh_wrap_len}B: {rsa_out_len}B + 16B tag)\n"
-				f"[bold]DHE GCM Auth Tag (16B):[/]       {dh_wrapped_key[-16:].hex()}",
+				f"[bold]RSA Wrapping Scheme:[/]         {rsa_scheme}\n"
+				f"[bold]RSA-Encrypted Key (hex):[/]     {rsa_enc_key[:16].hex()}... ({rsa_in_len}B -> {rsa_out_len}B)\n"
+				f"[bold]DHE Nonce (96-bit):[/]          {dh_nonce.hex()}\n"
+				f"[bold]DHE-Wrapped Key (hex):[/]       {raw_wrapped[:16].hex()}... ({dh_wrap_len}B: {len(raw_wrapped)}B RSA + 16B tag)\n"
+				f"[bold]DHE GCM Auth Tag (16B):[/]      {dh_tag.hex()}",
 				title="Session Key Wrapping (RSA-3072 OAEP -> DHE AES-256-GCM)",
 				border_style="magenta",
 			)
