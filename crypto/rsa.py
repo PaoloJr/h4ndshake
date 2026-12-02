@@ -84,7 +84,7 @@ def generate_keypair() -> tuple[
 
 
 def get_public_key_fingerprint(public_key: rsa.RSAPublicKey) -> tuple[str, str]:
-	"""Compute a short SHA-256 fingerprint of an RSA public key.
+	"""Compute SHA-256 fingerprint of an RSA public key.
 
 	Args: <br>
 	    &nbsp; public_key: Unserialized RSAPublicKey object.

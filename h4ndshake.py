@@ -3,9 +3,6 @@
 
 import argparse
 import asyncio
-import glob
-import os
-import readline
 import sys
 from pathlib import Path
 
@@ -19,14 +16,11 @@ from rich.prompt import Prompt
 import network
 from crypto import aes, dh, rsa
 
-__all__ = ["MIN_AAD_LEN", "main", "receiver", "sender"]
+__all__ = ["MIN_AAD_LEN", "receiver", "sender"]
 
 console = Console()
 MIN_AAD_LEN = 12
 """Minimum character length required when the Sender provides an optional passphrase (AAD)."""
-
-readline.set_completer_delims(" \t\n;")
-readline.parse_and_bind("tab: complete")
 
 
 def exit_app() -> None:
@@ -50,40 +44,29 @@ def show_welcome() -> None:
 	console.print(Align.center(Panel(welcome_text, border_style="cyan", padding=(1, 4))))
 
 
-def complete_path(text: str, state: int) -> str | None:
-	"""Readline Tab-completion for filesystem paths."""
-	expanded = os.path.expanduser(text)
-	matches = [f"{m}/" if os.path.isdir(m) else m for m in glob.glob(f"{expanded}*")]
-	return matches[state] if state < len(matches) else None
-
-
 def prompt_filepath(prompt_text: str = "Enter file path", must_exist: bool = True, default_filename: str = "decrypted_payload.bin") -> Path:
 	"""Prompt for a valid file path and a retry loop."""
-	readline.set_completer(complete_path)
-	try:
-		while True:
-			raw_path = Prompt.ask(prompt_text, default="" if must_exist else f"./{default_filename}").strip()
-			if not raw_path:
-				console.print("[bold red]Error: Please enter a file path.[/]")
-				continue
+	while True:
+		raw_path = Prompt.ask(prompt_text, default="" if must_exist else f"./{default_filename}").strip()
+		if not raw_path:
+			console.print("[bold red]Error: Please enter a file path.[/]")
+			continue
 
-			filepath = Path(raw_path).expanduser()
-			if must_exist:
-				if filepath.is_dir():
-					console.print(f"[bold yellow]'{filepath}' is a directory. Please specify a file.[/]")
-				elif not filepath.is_file():
-					console.print(f"[bold red]Error: File '{filepath}' not found. Please try again.[/]")
-				else:
-					return filepath
+		filepath = Path(raw_path).expanduser()
+		if must_exist:
+			if filepath.is_dir():
+				console.print(f"[bold yellow]'{filepath}' is a directory. Please specify a file.[/]")
+			elif not filepath.is_file():
+				console.print(f"[bold red]Error: File '{filepath}' not found. Please try again.[/]")
 			else:
-				if filepath.is_dir():
-					filepath = filepath / default_filename
-				if not filepath.parent.exists():
-					console.print(f"[bold red]Error: Parent directory '{filepath.parent}' does not exist.[/]")
-					continue
 				return filepath
-	finally:
-		readline.set_completer(None)
+		else:
+			if filepath.is_dir():
+				filepath = filepath / default_filename
+			if not filepath.parent.exists():
+				console.print(f"[bold red]Error: Parent directory '{filepath.parent}' does not exist.[/]")
+				continue
+			return filepath
 
 
 def prompt_port(default_port: int = network.DEFAULT_PORT) -> int:
