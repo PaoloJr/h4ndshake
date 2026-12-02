@@ -121,4 +121,4 @@ python3 -m http.server -d docs/
 - option to use hardware key ([yubikey](https://github.com/Yubico/yubikey-manager)) to store public/private keys
 - use PKI (certificates) for signatures/authentication
 - implement [Post-Quantum Cryptography](https://csrc.nist.gov/Projects/post-quantum-cryptography)
-- integrate public TCP transit relays (e.g. [Magic Wormhole Transit Relay](https://magic-wormhole.readthedocs.io/en/latest/transit.html) or custom VPS socket relay for WAN NAT traversal
+- integrate a TCP transit relay with [Magic Wormhole Transit Relay](https://github.com/magic-wormhole/magic-wormhole-transit-relay) ([docs](https://magic-wormhole.readthedocs.io/en/latest/transit.html)) or [coturn](https://github.com/coturn/coturn) RFC 6062 TCP TURN server) for WAN NAT traversal
